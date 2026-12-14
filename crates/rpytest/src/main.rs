@@ -52,6 +52,15 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
+    // Some pytest flags are accepted for compatibility but not acted on yet.
+    let unimplemented = cli.unimplemented_flags();
+    if !unimplemented.is_empty() {
+        eprintln!(
+            "rpytest: warning: these flags are accepted but not yet implemented and will be ignored: {}",
+            unimplemented.join(", ")
+        );
+    }
+
     // Initialize logging based on verbosity
     let log_level = if cli.verbose >= 2 {
         "rpytest=debug"
