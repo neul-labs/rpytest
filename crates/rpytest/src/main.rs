@@ -765,7 +765,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
             context_id,
             node_ids,
             workers: parse_workers(&cli.workers),
-            maxfail: cli.maxfail,
+            maxfail: cli.effective_maxfail(),
         })
         .await?;
 
@@ -1123,7 +1123,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 context_id: context_id.clone(),
                 node_ids: initial_tests,
                 workers: parse_workers(&cli.workers),
-                maxfail: cli.maxfail,
+                maxfail: cli.effective_maxfail(),
             })
             .await?;
 
@@ -1218,7 +1218,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             context_id: context_id.clone(),
                             node_ids: affected.node_ids,
                             workers: parse_workers(&cli.workers),
-                            maxfail: cli.maxfail,
+                            maxfail: cli.effective_maxfail(),
                         })
                         .await;
 
@@ -1344,7 +1344,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             context_id: context_id.clone(),
                             node_ids: tests_to_run,
                             workers: parse_workers(&cli.workers),
-                            maxfail: cli.maxfail,
+                            maxfail: cli.effective_maxfail(),
                         })
                         .await;
 
