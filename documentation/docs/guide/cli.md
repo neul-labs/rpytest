@@ -73,6 +73,8 @@ rpytest -n 1                         # Sequential (single worker)
 
 ### `--lf`, `--last-failed`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Run only tests that failed in the last run.
 
 ```bash
@@ -81,6 +83,8 @@ rpytest --lf
 
 ### `--ff`, `--failed-first`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Run failed tests first, then the rest.
 
 ```bash
@@ -88,6 +92,8 @@ rpytest --ff
 ```
 
 ### `--nf`, `--new-first`
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Run new tests first, then the rest.
 
@@ -118,6 +124,8 @@ rpytest -qq                          # Very quiet
 
 ### `--tb` STYLE
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Traceback print mode.
 
 | Style | Description |
@@ -143,6 +151,8 @@ rpytest --no-header
 
 ### `-l`, `--showlocals`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Show local variables in tracebacks.
 
 ```bash
@@ -150,6 +160,8 @@ rpytest -l
 ```
 
 ### `-r` CHARS
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Show summary for specified test outcomes.
 
@@ -169,6 +181,8 @@ rpytest -r fEs                       # Failed, Error, skipped
 
 ### `--durations` N
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Show N slowest test durations.
 
 ```bash
@@ -177,6 +191,8 @@ rpytest --durations=0                # Show all
 ```
 
 ### `--durations-min` SECS
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Minimum duration to include in slowest list.
 
@@ -202,6 +218,8 @@ rpytest --co                         # Short alias
 
 ### `--ignore` PATH
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Ignore a path during collection.
 
 ```bash
@@ -210,6 +228,8 @@ rpytest --ignore=tests/integration/ --ignore=tests/e2e/
 ```
 
 ### `--ignore-glob` PATTERN
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Ignore paths matching glob pattern.
 
@@ -237,6 +257,8 @@ rpytest --rootdir=/path/to/project
 
 ### `-o`, `--override-ini` OPTION=VALUE
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Override ini configuration option.
 
 ```bash
@@ -256,6 +278,8 @@ rpytest --json > results.json
 
 ### `--junitxml` PATH
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Create JUnit XML report.
 
 ```bash
@@ -265,6 +289,8 @@ rpytest --junitxml=report.xml
 ## Capture
 
 ### `--capture`, `-s` METHOD
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Per-test capturing method.
 
@@ -284,6 +310,8 @@ rpytest --capture=tee-sys            # Capture but also show
 
 ### `--pdb`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Start debugger on errors.
 
 ```bash
@@ -291,6 +319,8 @@ rpytest --pdb
 ```
 
 ### `--trace`
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Start debugger at test start.
 
@@ -302,6 +332,8 @@ rpytest --trace
 
 ### `--reruns` N
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Rerun failed tests up to N times.
 
 ```bash
@@ -309,6 +341,8 @@ rpytest --reruns=3
 ```
 
 ### `--reruns-delay` MS
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Delay between reruns in milliseconds.
 
@@ -318,6 +352,8 @@ rpytest --reruns=3 --reruns-delay=1000
 
 ### `--only-rerun-flaky`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Only rerun tests known to be flaky.
 
 ```bash
@@ -325,6 +361,8 @@ rpytest --reruns=3 --only-rerun-flaky
 ```
 
 ### `--flaky-report`
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Show flakiness report after run.
 
@@ -336,6 +374,8 @@ rpytest --flaky-report
 
 ### `--shard` INDEX
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Run only tests in shard INDEX (0-indexed).
 
 ```bash
@@ -344,6 +384,8 @@ rpytest --shard=0 --total-shards=4
 
 ### `--total-shards` N
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Total number of shards.
 
 ```bash
@@ -351,6 +393,8 @@ rpytest --shard=0 --total-shards=4
 ```
 
 ### `--shard-strategy` STRATEGY
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Sharding strategy.
 
@@ -368,6 +412,8 @@ rpytest --shard=0 --total-shards=4 --shard-strategy=duration_balanced
 
 ### `--reuse-fixtures`
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Enable session fixture reuse between runs.
 
 ```bash
@@ -375,6 +421,8 @@ rpytest --reuse-fixtures
 ```
 
 ### `--fixture-max-age` SECS
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Maximum age for reused fixtures (default: 600).
 
@@ -467,6 +515,8 @@ rpytest --version
 ```
 
 ## Passthrough Arguments
+
+> **Not yet implemented.** rpytest accepts arguments after `--` and prints a warning on stderr, but does not act on it yet.
 
 Arguments after `--` are passed to the daemon/plugins:
 

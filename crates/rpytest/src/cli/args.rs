@@ -271,6 +271,49 @@ impl Cli {
         }
     }
 
+    /// Flags that are parsed but not acted on yet, by the name a user types.
+    ///
+    /// A flag left at its default is not listed. This is the one place that
+    /// knows which flags are only accepted for compatibility; `main` warns
+    /// about each one that is set.
+    pub fn unimplemented_flags(&self) -> Vec<&'static str> {
+        let checks: [(&'static str, bool); 26] = [
+            ("--lf", self.last_failed),
+            ("--ff", self.failed_first),
+            ("--nf", self.new_first),
+            ("--tb", self.tb.is_some()),
+            ("--showlocals", self.showlocals),
+            ("-r", self.report_summary.is_some()),
+            ("--ignore", !self.ignore.is_empty()),
+            ("--ignore-glob", !self.ignore_glob.is_empty()),
+            ("--override-ini", !self.override_ini.is_empty()),
+            ("-p", !self.plugins.is_empty()),
+            ("--junitxml", self.junitxml.is_some()),
+            ("--durations", self.durations.is_some()),
+            ("--durations-min", self.durations_min.is_some()),
+            ("--capture", self.capture.is_some()),
+            ("--pdb", self.pdb),
+            ("--trace", self.trace),
+            ("--reruns", self.reruns.is_some()),
+            ("--reruns-delay", self.reruns_delay.is_some()),
+            ("--only-rerun-flaky", self.only_rerun_flaky),
+            ("--flaky-report", self.flaky_report),
+            ("--shard", self.shard.is_some()),
+            ("--total-shards", self.total_shards.is_some()),
+            (
+                "--shard-strategy",
+                self.shard_strategy != "duration_balanced",
+            ),
+            ("--reuse-fixtures", self.reuse_fixtures),
+            ("--fixture-max-age", self.fixture_max_age != 600),
+            ("-- ARGS", !self.passthrough.is_empty()),
+        ];
+        checks
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect()
+    }
+
     /// Merge CLI arguments with configuration file settings.
     /// CLI arguments take precedence over config.
     pub fn merge_with_config(&self, config: &Config) -> Self {
@@ -676,5 +719,62 @@ mod tests {
             argv.extend(args);
             Cli::try_parse_from(argv).expect("fuzzy CLI args should parse");
         }
+    }
+
+    #[test]
+    fn unimplemented_flags_empty_by_default() {
+        let cli = Cli::try_parse_from(["rpytest", "tests/", "-x", "-k", "foo"]).unwrap();
+        assert!(cli.unimplemented_flags().is_empty());
+    }
+
+    #[test]
+    fn unimplemented_flags_lists_each_set_flag_once() {
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "--lf",
+            "--tb",
+            "short",
+            "--junitxml",
+            "out.xml",
+            "--ignore",
+            "a",
+            "--ignore",
+            "b",
+            "--reruns",
+            "2",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.unimplemented_flags(),
+            vec!["--lf", "--tb", "--ignore", "--junitxml", "--reruns"]
+        );
+    }
+
+    #[test]
+    fn unimplemented_flags_ignores_defaults_but_not_changed_values() {
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "--shard-strategy",
+            "duration_balanced",
+            "--fixture-max-age",
+            "600",
+        ])
+        .unwrap();
+        assert!(cli.unimplemented_flags().is_empty());
+
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "--shard-strategy",
+            "hash",
+            "--fixture-max-age",
+            "60",
+            "--",
+            "--some-plugin-flag",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.unimplemented_flags(),
+            vec!["--shard-strategy", "--fixture-max-age", "-- ARGS"]
+        );
     }
 }
