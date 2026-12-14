@@ -69,7 +69,7 @@ rpytest --watch
 ## Requirements
 
 - Node.js 14+
-- Python 3.9+ (for running tests)
+- Python 3.10+ (for running tests)
 - macOS or Linux
 
 ## How It Works

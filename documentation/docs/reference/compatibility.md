@@ -64,8 +64,8 @@ rpytest -o "key=value"            # Override option
 
 | Version | Status |
 |---------|--------|
-| Python 3.8 | Supported |
-| Python 3.9 | Supported |
+| Python 3.8 | Not supported (end of life) |
+| Python 3.9 | Not supported (end of life) |
 | Python 3.10 | Supported |
 | Python 3.11 | Supported |
 | Python 3.12 | Supported |

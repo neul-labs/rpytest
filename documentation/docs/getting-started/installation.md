@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- **Python**: 3.9 or higher
+- **Python**: 3.10 or higher
 - **Operating System**: Linux, macOS (Windows support coming soon)
 - **Rust**: 1.75+ (only for building from source)
 

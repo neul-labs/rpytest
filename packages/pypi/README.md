@@ -69,7 +69,7 @@ rpytest --watch
 
 ## Requirements
 
-- Python 3.9+
+- Python 3.10+
 - pytest 7.0+
 - macOS or Linux
 
