@@ -482,6 +482,18 @@ is reported as an error. The executor requests verbose per-test status lines,
 captures test output, and disables color in pytest's terminal report so an
 outcome can be matched to its test ID.
 
+## Exit Codes
+
+rpytest uses pytest's exit codes where the meaning is the same.
+
+| Code | Meaning |
+|------|---------|
+| `0` | All selected tests passed |
+| `1` | One or more tests failed or errored |
+| `2` | The daemon reported an error while running tests |
+| `3` | The daemon sent an unexpected response |
+| `5` | No tests were collected or selected (same as pytest) |
+
 ## Environment Variables
 
 | Variable | Description |

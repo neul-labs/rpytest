@@ -16,6 +16,7 @@ mod cli;
 mod config;
 mod daemon;
 mod editor;
+mod exit_codes;
 mod verify;
 mod watch;
 
@@ -754,7 +755,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
     if node_ids.is_empty() {
         output.warn("No tests found matching the criteria");
         manager.disconnect().await?;
-        return Ok(());
+        std::process::exit(exit_codes::NO_TESTS_COLLECTED);
     }
 
     output.info(&format!("Running {} tests...", node_ids.len()));
@@ -783,16 +784,16 @@ async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
             // Set exit code based on results
             if failed > 0 || errors > 0 {
-                std::process::exit(1);
+                std::process::exit(exit_codes::TESTS_FAILED);
             }
         }
         Response::Error { code, message } => {
             output.error(&format!("Test run failed: {:?} - {}", code, message));
-            std::process::exit(2);
+            std::process::exit(exit_codes::RUN_ERROR);
         }
         _ => {
             output.error("Unexpected response from daemon");
-            std::process::exit(3);
+            std::process::exit(exit_codes::UNEXPECTED_RESPONSE);
         }
     }
 

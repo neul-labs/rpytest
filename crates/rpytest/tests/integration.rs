@@ -128,3 +128,20 @@ fn test_run_with_daemon() {
         .success()
         .stderr(predicate::str::contains("passed"));
 }
+
+#[test]
+#[ignore = "Requires daemon to be running"]
+fn test_no_tests_selected_exits_5() {
+    let temp = create_test_project();
+
+    let mut cmd = Command::cargo_bin("rpytest").unwrap();
+    cmd.args([
+        "-k",
+        "does_not_exist_anywhere",
+        "--rootdir",
+        temp.path().to_str().unwrap(),
+    ]);
+
+    // pytest exits with 5 (NO_TESTS_COLLECTED) when nothing is selected.
+    cmd.assert().code(5);
+}
