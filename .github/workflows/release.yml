@@ -281,7 +281,7 @@ jobs:
 
       - name: Push to homebrew tap
         run: |
-          git clone https://x-access-token:${{ secrets.HOMEBREW_TAP_TOKEN }}@github.com/neul-labs/homebrew-tap.git tap
+          git clone https://x-access-token:${{ (secrets.PACKAGE_REPOS_TOKEN || secrets.HOMEBREW_TAP_TOKEN) }}@github.com/neul-labs/homebrew-tap.git tap
           cp rpytest.rb tap/Formula/rpytest.rb
           cd tap
           git config user.name "github-actions[bot]"
