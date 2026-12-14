@@ -46,7 +46,8 @@ rpytest -m "smoke and not flaky"     # Combined markers
 
 ### `-x`, `--exitfirst`
 
-Exit on first failure.
+Exit on first failure. This is the same as `--maxfail=1`; when both `-x` and
+`--maxfail` are given, the last one on the command line wins, as in pytest.
 
 ```bash
 rpytest -x

@@ -32,12 +32,14 @@ pub struct Cli {
     pub marker: Option<String>,
 
     // === Execution Control ===
-    /// Exit instantly on first error or failed test.
-    #[arg(short = 'x', long = "exitfirst")]
+    /// Exit instantly on first error or failed test (same as --maxfail=1).
+    ///
+    /// As in pytest, whichever of -x and --maxfail comes last wins.
+    #[arg(short = 'x', long = "exitfirst", overrides_with = "maxfail")]
     pub exitfirst: bool,
 
     /// Exit after first N failures or errors.
-    #[arg(long = "maxfail", value_name = "N")]
+    #[arg(long = "maxfail", value_name = "N", overrides_with = "exitfirst")]
     pub maxfail: Option<u32>,
 
     /// Run the last failed tests first.
@@ -257,6 +259,18 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// The failure limit to send with a run: `-x` means `--maxfail=1`.
+    ///
+    /// `-x` and `--maxfail` override each other, so only the last one given
+    /// is set, as pytest keeps the last value it parses for both.
+    pub fn effective_maxfail(&self) -> Option<u32> {
+        if self.exitfirst {
+            Some(1)
+        } else {
+            self.maxfail
+        }
+    }
+
     /// Merge CLI arguments with configuration file settings.
     /// CLI arguments take precedence over config.
     pub fn merge_with_config(&self, config: &Config) -> Self {
@@ -296,6 +310,38 @@ mod tests {
     }
 
     #[test]
+    fn exitfirst_means_maxfail_one() {
+        for flag in ["-x", "--exitfirst"] {
+            let cli = Cli::try_parse_from(["rpytest", flag]).unwrap();
+            assert_eq!(cli.effective_maxfail(), Some(1), "{flag}");
+        }
+    }
+
+    #[test]
+    fn no_failure_limit_by_default() {
+        let cli = Cli::try_parse_from(["rpytest"]).unwrap();
+        assert_eq!(cli.effective_maxfail(), None);
+    }
+
+    #[test]
+    fn maxfail_alone_is_kept() {
+        let cli = Cli::try_parse_from(["rpytest", "--maxfail=3"]).unwrap();
+        assert_eq!(cli.effective_maxfail(), Some(3));
+    }
+
+    #[test]
+    fn last_of_exitfirst_and_maxfail_wins() {
+        let cli = Cli::try_parse_from(["rpytest", "-x", "--maxfail", "3"]).unwrap();
+        assert_eq!(cli.effective_maxfail(), Some(3));
+
+        let cli = Cli::try_parse_from(["rpytest", "--maxfail", "3", "-x"]).unwrap();
+        assert_eq!(cli.effective_maxfail(), Some(1));
+
+        let cli = Cli::try_parse_from(["rpytest", "--maxfail=5", "-x", "--maxfail=2"]).unwrap();
+        assert_eq!(cli.effective_maxfail(), Some(2));
+    }
+
+    #[test]
     fn parse_keyword_filter() {
         let cli = Cli::try_parse_from(["rpytest", "-k", "test_auth"]).unwrap();
         assert_eq!(cli.keyword, Some("test_auth".to_string()));
@@ -324,8 +370,10 @@ mod tests {
 
         assert_eq!(cli.keyword, Some("auth".to_string()));
         assert_eq!(cli.marker, Some("not slow".to_string()));
-        assert!(cli.exitfirst);
+        // --maxfail 3 comes after -x, so it wins, as in pytest.
+        assert!(!cli.exitfirst);
         assert_eq!(cli.maxfail, Some(3));
+        assert_eq!(cli.effective_maxfail(), Some(3));
         assert_eq!(cli.verbose, 3);
     }
 
