@@ -1,5 +1,6 @@
 //! Test node data structures.
 
+use super::TestFilter;
 use serde::{Deserialize, Serialize};
 
 /// Unique identifier for a test node (pytest node ID format).
@@ -178,36 +179,13 @@ impl TestNode {
     }
 
     /// Check if this test matches a keyword expression.
-    ///
-    /// Simple implementation supporting:
-    /// - Plain keywords (substring match)
-    /// - `not keyword`
-    /// - `keyword1 and keyword2`
-    /// - `keyword1 or keyword2`
     pub fn matches_keyword(&self, expr: &str) -> bool {
-        let expr = expr.trim();
+        TestFilter::parse(Some(expr), None).is_ok_and(|filter| self.matches(&filter))
+    }
 
-        // Handle "not" prefix
-        if let Some(rest) = expr.strip_prefix("not ") {
-            return !self.matches_keyword(rest);
-        }
-
-        // Handle "and"
-        if let Some((left, right)) = expr.split_once(" and ") {
-            return self.matches_keyword(left) && self.matches_keyword(right);
-        }
-
-        // Handle "or"
-        if let Some((left, right)) = expr.split_once(" or ") {
-            return self.matches_keyword(left) || self.matches_keyword(right);
-        }
-
-        // Simple substring match
-        let expr_lower = expr.to_lowercase();
-        self.keywords
-            .iter()
-            .any(|k| k.to_lowercase().contains(&expr_lower))
-            || self.node_id.to_lowercase().contains(&expr_lower)
+    /// Check both selectors without reparsing them for each test.
+    pub fn matches(&self, filter: &TestFilter) -> bool {
+        filter.matches(&self.node_id, &self.keywords, &self.markers)
     }
 
     /// Check if this test has a specific marker.
@@ -216,32 +194,8 @@ impl TestNode {
     }
 
     /// Check if this test matches a marker expression.
-    ///
-    /// Simple implementation supporting:
-    /// - Plain markers
-    /// - `not marker`
-    /// - `marker1 and marker2`
-    /// - `marker1 or marker2`
     pub fn matches_marker(&self, expr: &str) -> bool {
-        let expr = expr.trim();
-
-        // Handle "not" prefix
-        if let Some(rest) = expr.strip_prefix("not ") {
-            return !self.matches_marker(rest);
-        }
-
-        // Handle "and"
-        if let Some((left, right)) = expr.split_once(" and ") {
-            return self.matches_marker(left) && self.matches_marker(right);
-        }
-
-        // Handle "or"
-        if let Some((left, right)) = expr.split_once(" or ") {
-            return self.matches_marker(left) || self.matches_marker(right);
-        }
-
-        // Simple marker match
-        self.has_marker(expr)
+        TestFilter::parse(None, Some(expr)).is_ok_and(|filter| self.matches(&filter))
     }
 
     /// Update duration statistics after a test run.
@@ -334,6 +288,26 @@ mod tests {
         assert!(node.matches_marker("slow or unit"));
         assert!(!node.matches_marker("slow and unit"));
         assert!(node.matches_marker("not unit"));
+    }
+
+    #[test]
+    fn filter_expression_precedence() {
+        let mut node = TestNode::new("test.py::test_case", "test.py");
+        node.add_marker("unit");
+        node.build_keywords();
+
+        for (expr, expected) in [
+            ("not api and slow", false),
+            ("unit or api and slow", true),
+            ("(unit or api) and not slow", true),
+            ("(unit or api) and slow", false),
+            ("not (unit or api)", false),
+        ] {
+            assert_eq!(node.matches_keyword(expr), expected, "-k {expr}");
+            assert_eq!(node.matches_marker(expr), expected, "-m {expr}");
+        }
+        assert!(node.matches_keyword("UNIT and not(api or slow)"));
+        assert!(!node.matches_marker("UNIT"));
     }
 
     #[test]

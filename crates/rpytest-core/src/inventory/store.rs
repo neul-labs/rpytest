@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::nodes::{TestNode, TestNodeId};
+use super::{TestFilter, TestNode, TestNodeId};
 use crate::storage::{keys, StorageBackend, StorageError, StorageResult, SCHEMA_VERSION};
 
 /// Metadata about an inventory snapshot.
@@ -113,29 +113,20 @@ impl Inventory {
 
     /// Filter nodes by keyword expression (-k).
     pub fn filter_by_keyword(&self, expr: &str) -> Vec<&TestNode> {
-        self.nodes
-            .values()
-            .filter(|node| node.matches_keyword(expr))
-            .collect()
+        self.filter(Some(expr), None)
     }
 
     /// Filter nodes by marker expression (-m).
     pub fn filter_by_marker(&self, expr: &str) -> Vec<&TestNode> {
-        self.nodes
-            .values()
-            .filter(|node| node.matches_marker(expr))
-            .collect()
+        self.filter(None, Some(expr))
     }
 
     /// Filter nodes by both keyword and marker.
     pub fn filter(&self, keyword: Option<&str>, marker: Option<&str>) -> Vec<&TestNode> {
-        self.nodes
-            .values()
-            .filter(|node| {
-                keyword.map_or(true, |k| node.matches_keyword(k))
-                    && marker.map_or(true, |m| node.matches_marker(m))
-            })
-            .collect()
+        let Ok(filter) = TestFilter::parse(keyword, marker) else {
+            return Vec::new();
+        };
+        self.iter().filter(|node| node.matches(&filter)).collect()
     }
 
     /// Get nodes sorted by historical duration (longest first).

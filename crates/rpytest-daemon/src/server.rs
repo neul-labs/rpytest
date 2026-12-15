@@ -402,16 +402,14 @@ impl DaemonServer {
 
                 if let Some(context_arc) = context_arc {
                     let context = context_arc.lock().await;
-                    let filtered: Vec<TestNode> = if let Some(kw) = keyword {
-                        context.filter_by_keyword(&kw)
-                    } else if let Some(mk) = marker {
-                        context.filter_by_marker(&mk)
-                    } else {
-                        context.get_inventory()
-                    };
-
-                    Response::TestList {
-                        node_ids: filtered.into_iter().map(|n| n.node_id).collect(),
+                    match context.filter_tests(keyword.as_deref(), marker.as_deref()) {
+                        Ok(filtered) => Response::TestList {
+                            node_ids: filtered.into_iter().map(|n| n.node_id).collect(),
+                        },
+                        Err(message) => Response::Error {
+                            code: ErrorCode::InvalidRequest,
+                            message,
+                        },
                     }
                 } else {
                     Response::Error {

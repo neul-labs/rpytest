@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use rpytest_core::inventory::TestFilter;
 use rpytest_core::{Inventory, SledBackend, StorageBackend, TestNode, TestNodeInfo};
 use tracing::debug;
 
@@ -163,30 +164,21 @@ impl CacheManager {
     }
 
     /// Filter cached inventory by keyword and marker.
-    pub fn filter_tests(
-        &mut self,
-        context_id: &str,
-        keyword: Option<&str>,
-        marker: Option<&str>,
-    ) -> Result<Vec<String>> {
-        let inventory = self.get_inventory(context_id)?;
-
-        match inventory {
-            Some(inv) => {
-                let filtered = inv.filter(keyword, marker);
-                let node_ids: Vec<String> =
-                    filtered.into_iter().map(|n| n.node_id.clone()).collect();
-                debug!(
-                    "Filtered {} -> {} tests (keyword={:?}, marker={:?})",
-                    inv.len(),
-                    node_ids.len(),
-                    keyword,
-                    marker
-                );
-                Ok(node_ids)
-            }
-            None => Ok(vec![]),
-        }
+    pub fn filter_tests(&mut self, context_id: &str, filter: &TestFilter) -> Result<Vec<String>> {
+        let Some(inventory) = self.get_inventory(context_id)? else {
+            return Ok(vec![]);
+        };
+        let node_ids: Vec<_> = inventory
+            .iter()
+            .filter(|node| node.matches(filter))
+            .map(|node| node.node_id.clone())
+            .collect();
+        debug!(
+            "Filtered {} -> {} tests ({filter:?})",
+            inventory.len(),
+            node_ids.len()
+        );
+        Ok(node_ids)
     }
 }
 
@@ -271,19 +263,18 @@ mod tests {
             .unwrap();
 
         // Filter by keyword
-        let results = cache.filter_tests("ctx-1", Some("math"), None).unwrap();
+        let filter = TestFilter::parse(Some("math"), None).unwrap();
+        let results = cache.filter_tests("ctx-1", &filter).unwrap();
         assert_eq!(results.len(), 2);
 
         // Filter by marker
-        let results = cache
-            .filter_tests("ctx-1", None, Some("integration"))
-            .unwrap();
+        let filter = TestFilter::parse(None, Some("integration")).unwrap();
+        let results = cache.filter_tests("ctx-1", &filter).unwrap();
         assert_eq!(results.len(), 1);
 
         // Combined filter
-        let results = cache
-            .filter_tests("ctx-1", Some("test"), Some("unit"))
-            .unwrap();
+        let filter = TestFilter::parse(Some("test"), Some("unit")).unwrap();
+        let results = cache.filter_tests("ctx-1", &filter).unwrap();
         assert_eq!(results.len(), 2);
     }
 

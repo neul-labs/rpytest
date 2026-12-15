@@ -6,6 +6,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use anyhow::{Context, Result};
 use clap::Parser;
+use rpytest_core::inventory::TestFilter;
 use rpytest_core::protocol::{Request, Response};
 use tracing::{debug, info, warn};
 use tracing_subscriber::EnvFilter;
@@ -121,6 +122,15 @@ async fn async_main(cli: Cli) -> Result<()> {
         return handle_cleanup(&effective_cli, &root).await;
     }
 
+    let filter = TestFilter::parse(
+        effective_cli.keyword.as_deref(),
+        effective_cli.marker.as_deref(),
+    )
+    .unwrap_or_else(|message| {
+        eprintln!("rpytest: {message}");
+        std::process::exit(exit_codes::USAGE_ERROR);
+    });
+
     if effective_cli.collect_only {
         return handle_collect_only(&effective_cli, &root).await;
     }
@@ -138,7 +148,7 @@ async fn async_main(cli: Cli) -> Result<()> {
     }
 
     // Normal test run
-    handle_run(&effective_cli, &root).await
+    handle_run(&effective_cli, &root, &filter).await
 }
 
 async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
@@ -525,7 +535,7 @@ fn normalize_path(path: &str) -> String {
     result
 }
 
-async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
+async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> Result<()> {
     let output = Output::new(cli.verbose, cli.quiet);
 
     if !cli.no_header {
@@ -659,9 +669,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
         if cache_valid {
             debug!("Using cached inventory for filtering");
-            cache
-                .filter_tests(&context_id, cli.keyword.as_deref(), cli.marker.as_deref())
-                .unwrap_or_default()
+            cache.filter_tests(&context_id, filter).unwrap_or_default()
         } else {
             debug!("Cache miss - fetching inventory from daemon");
             // Fetch inventory from daemon
@@ -683,22 +691,13 @@ async fn handle_run(cli: &Cli, root: &std::path::Path) -> Result<()> {
                     }
 
                     // Filter tests locally
-                    let filtered: Vec<String> = nodes
-                        .iter()
+                    nodes
+                        .into_iter()
                         .filter(|n| {
-                            let keyword_match = cli.keyword.as_ref().map_or(true, |k| {
-                                n.node_id.to_lowercase().contains(&k.to_lowercase())
-                                    || n.name.to_lowercase().contains(&k.to_lowercase())
-                            });
-                            let marker_match = cli
-                                .marker
-                                .as_ref()
-                                .map_or(true, |m| n.markers.iter().any(|marker| marker == m));
-                            keyword_match && marker_match
+                            filter.matches(&n.node_id, std::slice::from_ref(&n.name), &n.markers)
                         })
-                        .map(|n| n.node_id.clone())
-                        .collect();
-                    filtered
+                        .map(|n| n.node_id)
+                        .collect()
                 }
                 Response::Error { code, message } => {
                     output.error(&format!(

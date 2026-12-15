@@ -22,7 +22,9 @@ rpytest tests/test_auth.py::TestClass::test_method  # Run class method
 
 ### `-k`, `--keyword` EXPR
 
-Select tests by keyword expression.
+Select tests by case-insensitive substring. Both `-k` and `-m` evaluate `not` before
+`and`, then `or`. Use parentheses to group terms. When you supply both filters,
+a test must match both.
 
 ```bash
 rpytest -k auth                      # Tests containing "auth"
@@ -34,12 +36,12 @@ rpytest -k "auth and not integration"  # Combined
 
 ### `-m`, `--marker` EXPR
 
-Select tests by marker expression.
+Select tests by exact marker name. Marker arguments are not supported.
 
 ```bash
 rpytest -m slow                      # Tests marked @pytest.mark.slow
 rpytest -m "not slow"                # Tests NOT marked slow
-rpytest -m "smoke and not flaky"     # Combined markers
+rpytest -m "(smoke or api) and not flaky"
 ```
 
 ## Execution Control
@@ -542,6 +544,7 @@ rpytest uses pytest's exit codes where the meaning is the same.
 | `1` | One or more tests failed or errored |
 | `2` | The daemon reported an error while running tests |
 | `3` | The daemon sent an unexpected response |
+| `4` | Invalid `-k` or `-m` expression |
 | `5` | No tests were collected or selected (same as pytest) |
 
 ## Environment Variables
