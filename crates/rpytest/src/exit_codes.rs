@@ -12,5 +12,8 @@ pub const RUN_ERROR: i32 = 2;
 /// The daemon sent a response the CLI did not expect.
 pub const UNEXPECTED_RESPONSE: i32 = 3;
 
+/// Invalid command-line usage, such as a malformed filter expression.
+pub const USAGE_ERROR: i32 = 4;
+
 /// No tests were collected or selected (pytest's `NO_TESTS_COLLECTED`).
 pub const NO_TESTS_COLLECTED: i32 = 5;

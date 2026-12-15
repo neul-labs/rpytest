@@ -44,6 +44,18 @@ fn test_help_flag() {
 }
 
 #[test]
+fn invalid_filter_is_a_usage_error() {
+    for (flag, expr) in [("-k", "unit and"), ("-m", "(unit or api")] {
+        Command::cargo_bin("rpytest")
+            .unwrap()
+            .args([flag, expr])
+            .assert()
+            .code(4)
+            .stderr(predicate::str::contains(flag));
+    }
+}
+
+#[test]
 fn test_verbose_flag() {
     let mut cmd = Command::cargo_bin("rpytest").unwrap();
     cmd.args(["--help", "-v"]);
@@ -113,6 +125,33 @@ fn test_collect_only_with_daemon() {
         .success()
         .stdout(predicate::str::contains("test_pass"))
         .stdout(predicate::str::contains("test_also_pass"));
+}
+
+#[test]
+#[ignore = "Requires daemon to be running"]
+fn collect_applies_both_filters() {
+    let temp = create_test_project();
+    fs::write(
+        temp.path().join("test_api.py"),
+        "import pytest\n@pytest.mark.slow\ndef test_api(): pass\n",
+    )
+    .unwrap();
+
+    Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .args([
+            "--collect-only",
+            "-k",
+            "(pass or api) and not also",
+            "-m",
+            "not slow",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("::test_pass"))
+        .stdout(predicate::str::contains("::test_also_pass").not())
+        .stdout(predicate::str::contains("::test_api").not());
 }
 
 #[test]

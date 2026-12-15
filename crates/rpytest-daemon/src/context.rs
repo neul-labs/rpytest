@@ -9,6 +9,7 @@ use crate::models::{ExecutionMode, RerunConfig, RunSummary, TestNode, TestOutcom
 use crate::scheduler::TestScheduler;
 use crate::storage::DaemonStorage;
 use parking_lot::Mutex as PLMutex;
+use rpytest_core::inventory::TestFilter;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -322,36 +323,28 @@ impl RepoContext {
 
     /// Filter tests by keyword.
     pub fn filter_by_keyword(&self, keyword: &str) -> Vec<TestNode> {
-        if keyword.is_empty() {
-            return self.get_inventory();
-        }
-
-        self.inventory
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|node| {
-                node.node_id.contains(keyword)
-                    || node.name.contains(keyword)
-                    || node.markers.iter().any(|m| m.contains(keyword))
-            })
-            .cloned()
-            .collect()
+        self.filter_tests(Some(keyword), None).unwrap_or_default()
     }
 
     /// Filter tests by marker.
     pub fn filter_by_marker(&self, marker: &str) -> Vec<TestNode> {
-        if marker.is_empty() {
-            return self.get_inventory();
-        }
+        self.filter_tests(None, Some(marker)).unwrap_or_default()
+    }
 
-        self.inventory
+    pub(crate) fn filter_tests(
+        &self,
+        keyword: Option<&str>,
+        marker: Option<&str>,
+    ) -> std::result::Result<Vec<TestNode>, String> {
+        let filter = TestFilter::parse(keyword, marker)?;
+        Ok(self
+            .inventory
             .lock()
             .unwrap()
             .values()
-            .filter(|node| node.markers.iter().any(|m| m.contains(marker)))
+            .filter(|n| filter.matches(&n.node_id, std::slice::from_ref(&n.name), &n.markers))
             .cloned()
-            .collect()
+            .collect())
     }
 
     /// Run tests and return results.
