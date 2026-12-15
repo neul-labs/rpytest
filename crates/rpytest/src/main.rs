@@ -465,8 +465,10 @@ fn filter_by_paths(node_ids: &[String], paths: &[String]) -> Vec<String> {
                     return true;
                 }
 
-                // Node ID starts with path (e.g., path="test.py::TestClass" matches "test.py::TestClass::test_method")
-                if node_id.starts_with(&path) {
+                // Node ID starts with path at a component boundary (e.g.,
+                // path="test.py::TestClass" matches "test.py::TestClass::test_method"
+                // but not "test.py::TestClassB::test_method")
+                if starts_with_component(node_id, &path) {
                     return true;
                 }
 
@@ -506,6 +508,22 @@ fn filter_by_paths(node_ids: &[String], paths: &[String]) -> Vec<String> {
         })
         .cloned()
         .collect()
+}
+
+/// True if `node_id` starts with `prefix` and the prefix ends on a path or
+/// node-ID boundary: the next character is `/`, `:` (as in `::`), `[` (a
+/// parametrized test ID) or the end of the string. Like pytest, this keeps
+/// `tests/unit` from selecting `tests/unit_slow/...`.
+fn starts_with_component(node_id: &str, prefix: &str) -> bool {
+    match node_id.strip_prefix(prefix) {
+        Some(rest) => {
+            rest.is_empty()
+                || prefix.ends_with('/')
+                || prefix.ends_with("::")
+                || rest.starts_with(['/', ':', '['])
+        }
+        None => false,
+    }
 }
 
 /// Normalize a path by removing leading ./ and trailing slashes
@@ -1414,6 +1432,61 @@ mod tests {
         assert_eq!(normalize_path("tests//"), "tests");
         assert_eq!(normalize_path("./tests/"), "tests");
         assert_eq!(normalize_path("/absolute/path"), "/absolute/path");
+    }
+
+    #[test]
+    fn test_filter_by_paths_directory_prefix_is_not_a_sibling() {
+        let node_ids = vec![
+            "tests/unit/test_a.py::test_a".to_string(),
+            "tests/unit_slow/test_x.py::test_a".to_string(),
+        ];
+        for path in ["tests/unit", "tests/unit/"] {
+            let result = filter_by_paths(&node_ids, &[path.to_string()]);
+            assert_eq!(
+                result,
+                vec!["tests/unit/test_a.py::test_a".to_string()],
+                "{path}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_filter_by_paths_file_stem_is_not_a_prefix() {
+        let node_ids = vec![
+            "tests/test_api.py::test_get".to_string(),
+            "tests/test_api_v2.py::test_get".to_string(),
+        ];
+        let result = filter_by_paths(&node_ids, &["tests/test_api".to_string()]);
+        assert!(result.is_empty(), "{result:?}");
+        let result = filter_by_paths(&node_ids, &["tests/test_api.py".to_string()]);
+        assert_eq!(result, vec!["tests/test_api.py::test_get".to_string()]);
+    }
+
+    #[test]
+    fn test_filter_by_paths_class_prefix_is_not_a_longer_class() {
+        let node_ids = vec![
+            "tests/test_api.py::TestA::test_x".to_string(),
+            "tests/test_api.py::TestAB::test_x".to_string(),
+        ];
+        let result = filter_by_paths(&node_ids, &["tests/test_api.py::TestA".to_string()]);
+        assert_eq!(result, vec!["tests/test_api.py::TestA::test_x".to_string()]);
+    }
+
+    #[test]
+    fn test_filter_by_paths_function_selects_its_parametrizations() {
+        let node_ids = vec![
+            "test_m.py::test_add[1-2]".to_string(),
+            "test_m.py::test_add[3-4]".to_string(),
+            "test_m.py::test_add_many".to_string(),
+        ];
+        let result = filter_by_paths(&node_ids, &["test_m.py::test_add".to_string()]);
+        assert_eq!(
+            result,
+            vec![
+                "test_m.py::test_add[1-2]".to_string(),
+                "test_m.py::test_add[3-4]".to_string(),
+            ]
+        );
     }
 
     #[test]
