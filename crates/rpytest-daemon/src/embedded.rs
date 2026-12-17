@@ -266,6 +266,7 @@ impl RustResultCollector {
 /// Configuration for the embedded executor.
 #[derive(Debug, Clone, Default)]
 pub struct EmbeddedExecutorConfig {
+    pub junit_dir: Option<std::path::PathBuf>,
     /// Number of parallel workers (uses xdist if > 1)
     pub workers: Option<u32>,
     /// Stop after N failures
@@ -609,7 +610,10 @@ impl EmbeddedExecutor {
             }
 
             // Add extra args
-            args.extend(self.config.extra_args.clone());
+            args.extend(crate::executor::pytest_args(
+                &self.config.extra_args,
+                self.config.junit_dir.as_deref(),
+            )?);
 
             // Convert args to Python list
             let py_args = PyList::new_bound(py, &args);
@@ -758,6 +762,7 @@ impl TestExecutor for EmbeddedExecutor {
             maxfail: config.maxfail,
             test_timeout_secs: config.test_timeout_secs,
             extra_args: config.extra_args.clone(),
+            junit_dir: config.junit_dir,
         };
     }
 
@@ -930,6 +935,7 @@ mod tests {
                 batch_size: 100,
                 test_timeout_secs: 120,
                 extra_args: vec!["--tb=long".to_string()],
+                junit_dir: None,
             };
             // Use trait method which accepts ExecutorConfig
             TestExecutor::configure(&mut executor, config);

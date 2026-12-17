@@ -778,7 +778,15 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
         filtered
     };
 
+    let reports = cli
+        .junitxml
+        .as_ref()
+        .map(|_| tempfile::tempdir())
+        .transpose()?;
     if node_ids.is_empty() {
+        if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
+            cli::junit::write(staging, dest, cli.junit_prefix.as_deref(), 0, 0)?;
+        }
         output.warn("No tests found matching the criteria");
         manager.disconnect().await?;
         std::process::exit(exit_codes::NO_TESTS_COLLECTED);
@@ -793,18 +801,28 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             node_ids,
             workers: parse_workers(&cli.workers),
             maxfail: cli.effective_maxfail(),
+            junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
         })
         .await?;
 
     match response {
         Response::RunComplete {
-            total: _,
+            total,
             passed,
             failed,
             skipped,
             errors,
             duration_ms,
         } => {
+            if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
+                cli::junit::write(
+                    staging,
+                    dest,
+                    cli.junit_prefix.as_deref(),
+                    duration_ms,
+                    total,
+                )?;
+            }
             output.newline();
             output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
 
@@ -815,10 +833,12 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
         }
         Response::Error { code, message } => {
             output.error(&format!("Test run failed: {:?} - {}", code, message));
+            drop(reports);
             std::process::exit(exit_codes::RUN_ERROR);
         }
         _ => {
             output.error("Unexpected response from daemon");
+            drop(reports);
             std::process::exit(exit_codes::UNEXPECTED_RESPONSE);
         }
     }
@@ -1151,6 +1171,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 node_ids: initial_tests,
                 workers: parse_workers(&cli.workers),
                 maxfail: cli.effective_maxfail(),
+                junit_dir: None,
             })
             .await?;
 
@@ -1246,6 +1267,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             node_ids: affected.node_ids,
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
+                            junit_dir: None,
                         })
                         .await;
 
@@ -1372,6 +1394,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             node_ids: tests_to_run,
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
+                            junit_dir: None,
                         })
                         .await;
 

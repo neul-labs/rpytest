@@ -61,6 +61,9 @@ pub enum Request {
         workers: Option<u32>,
         /// Stop after N failures.
         maxfail: Option<u32>,
+        /// Private directory shared by the local CLI and daemon for per-batch JUnit XML.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        junit_dir: Option<std::path::PathBuf>,
     },
 
     /// List tests matching filters (without running).
@@ -520,6 +523,7 @@ mod tests {
                 node_ids: vec!["test_foo.py::test_bar".to_string()],
                 workers: Some(4),
                 maxfail: Some(1),
+                junit_dir: None,
             },
             Request::List {
                 context_id: "ctx-123".to_string(),

@@ -136,6 +136,8 @@ pub struct ExecutorConfig {
     pub test_timeout_secs: u64,
     /// Extra pytest arguments
     pub extra_args: Vec<String>,
+    /// Emit one native pytest JUnit report per batch in this directory.
+    pub junit_dir: Option<PathBuf>,
 }
 
 impl ExecutorConfig {
@@ -147,6 +149,7 @@ impl ExecutorConfig {
             batch_size: Self::optimal_batch_size(),
             test_timeout_secs: 60,
             extra_args: Vec::new(),
+            junit_dir: None,
         }
     }
 
@@ -158,6 +161,27 @@ impl ExecutorConfig {
         // Each subprocess has ~200-300ms startup overhead
         (cpus * 50).max(500)
     }
+}
+
+pub(crate) fn pytest_args(
+    extra_args: &[String],
+    junit_dir: Option<&std::path::Path>,
+) -> Result<Vec<String>> {
+    let mut args = extra_args.to_vec();
+    if let Some(dir) = junit_dir {
+        // Reserve a distinct file before invoking pytest. A failed batch leaves an
+        // empty fragment, so the CLI cannot silently publish a partial report.
+        let path = dir.join(format!("batch-{}.xml", uuid::Uuid::new_v4()));
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        args.push(format!("--junitxml={}", path.display()));
+        // pytest's xunit2 family omits source locations; retain them for CI.
+        args.push("-o".into());
+        args.push("junit_family=xunit1".into());
+    }
+    Ok(args)
 }
 
 /// Executor that runs tests via Python subprocess.
@@ -327,7 +351,10 @@ impl PythonExecutor {
         }
 
         // Add extra args
-        args.extend(self.config.extra_args.clone());
+        args.extend(pytest_args(
+            &self.config.extra_args,
+            self.config.junit_dir.as_deref(),
+        )?);
 
         // Keep each test name and outcome together on a plain terminal line.
         args.push("--verbosity=1".to_string());
@@ -583,7 +610,9 @@ impl TestExecutor for PooledExecutor {
         );
 
         // Execute batches in parallel using the worker pool
-        self.pool.execute_parallel(batches).await
+        self.pool
+            .execute_parallel_with_config(batches, &self.config)
+            .await
     }
 
     fn configure(&mut self, config: ExecutorConfig) {

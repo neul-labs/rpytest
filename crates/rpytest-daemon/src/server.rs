@@ -356,6 +356,7 @@ impl DaemonServer {
                 node_ids,
                 workers,
                 maxfail,
+                junit_dir,
             } => {
                 // Get the Arc, then release the map lock before locking the context
                 // This prevents the race condition where context was removed/reinserted
@@ -366,7 +367,9 @@ impl DaemonServer {
 
                 if let Some(context_arc) = context_arc {
                     let mut context = context_arc.lock().await;
-                    let run_result = context.run_tests(&node_ids, workers, maxfail).await;
+                    let run_result = context
+                        .run_tests_with_junit(&node_ids, workers, maxfail, junit_dir)
+                        .await;
 
                     match run_result {
                         Ok(summary) => Response::RunComplete {
@@ -610,6 +613,7 @@ mod tests {
                     node_ids: node_ids.clone(),
                     workers: Some(1),
                     maxfail: None,
+                    junit_dir: None,
                 },
                 &storage,
                 &contexts,
