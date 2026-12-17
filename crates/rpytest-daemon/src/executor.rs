@@ -14,7 +14,7 @@ use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::process::Command as AsyncCommand;
 use tracing::{debug, error, info, warn};
@@ -44,7 +44,14 @@ pub trait TestExecutor: Send + Sync + std::fmt::Debug {
 /// - `Subprocess`: Always use subprocess execution
 /// - `Pooled`: Use worker pool (requires async - use `create_pooled_executor` instead)
 /// - `Auto`: Try embedded first, fall back to subprocess
-pub fn create_executor(mode: ExecutionMode, python_path: PathBuf) -> Result<Box<dyn TestExecutor>> {
+///
+/// `working_dir` is the repository root. Node IDs are relative to it, so the
+/// subprocess executor runs pytest there.
+pub fn create_executor(
+    mode: ExecutionMode,
+    python_path: PathBuf,
+    working_dir: &Path,
+) -> Result<Box<dyn TestExecutor>> {
     match mode {
         ExecutionMode::Embedded => {
             #[cfg(feature = "embedded-python")]
@@ -71,7 +78,9 @@ pub fn create_executor(mode: ExecutionMode, python_path: PathBuf) -> Result<Box<
         }
         ExecutionMode::Subprocess => {
             info!("Using subprocess executor");
-            Ok(Box::new(PythonExecutor::new(python_path)))
+            Ok(Box::new(
+                PythonExecutor::new(python_path).with_working_dir(working_dir.to_path_buf()),
+            ))
         }
         ExecutionMode::Pooled => {
             // Pooled mode requires async initialization - use create_pooled_executor instead
@@ -99,7 +108,9 @@ pub fn create_executor(mode: ExecutionMode, python_path: PathBuf) -> Result<Box<
                 }
             }
             info!("Using subprocess executor (auto-selected)");
-            Ok(Box::new(PythonExecutor::new(python_path)))
+            Ok(Box::new(
+                PythonExecutor::new(python_path).with_working_dir(working_dir.to_path_buf()),
+            ))
         }
     }
 }
@@ -191,6 +202,8 @@ pub struct PythonExecutor {
     python_path: PathBuf,
     /// Executor configuration
     config: ExecutorConfig,
+    /// Directory pytest runs in; node IDs are relative to it.
+    working_dir: Option<PathBuf>,
     /// Running processes
     processes: Arc<Mutex<HashMap<String, tokio::process::Child>>>,
 }
@@ -205,6 +218,7 @@ impl Default for PythonExecutor {
         PythonExecutor {
             python_path: PathBuf::from("python"),
             config: ExecutorConfig::new(),
+            working_dir: None,
             processes: Arc::new(Mutex::new(HashMap::new())),
         }
     }
@@ -216,8 +230,15 @@ impl PythonExecutor {
         PythonExecutor {
             python_path,
             config: ExecutorConfig::new(),
+            working_dir: None,
             processes: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Run pytest in `dir` rather than the daemon's working directory.
+    pub fn with_working_dir(mut self, dir: PathBuf) -> Self {
+        self.working_dir = Some(dir);
+        self
     }
 
     /// Configure the executor.
@@ -364,14 +385,14 @@ impl PythonExecutor {
 
         debug!("Running: {} {:?}", self.python_path.display(), args);
 
-        let output = AsyncCommand::new(&self.python_path)
-            .args(&args)
-            .kill_on_drop(true)
-            .output()
-            .await
-            .map_err(|error| {
-                DaemonError::PythonExecution(format!("could not run pytest: {}", error))
-            })?;
+        let mut command = AsyncCommand::new(&self.python_path);
+        command.args(&args).kill_on_drop(true);
+        if let Some(dir) = &self.working_dir {
+            command.current_dir(dir);
+        }
+        let output = command.output().await.map_err(|error| {
+            DaemonError::PythonExecution(format!("could not run pytest: {}", error))
+        })?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let failed = match output.status.code() {
             Some(0) => false,
@@ -667,9 +688,44 @@ mod tests {
         assert_eq!(result.outcome, TestOutcome::Passed);
     }
 
+    #[tokio::test]
+    async fn test_run_test_in_working_dir() {
+        let pytest_available = AsyncCommand::new("python")
+            .args(["-m", "pytest", "--version"])
+            .output()
+            .await
+            .is_ok_and(|output| output.status.success());
+        if !pytest_available {
+            return;
+        }
+
+        // The repository lives outside the daemon's working directory, and the
+        // node ID is relative to the repository root.
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("test_example.py"),
+            "def test_simple():\n    assert True\n",
+        )
+        .unwrap();
+
+        let node_id = "test_example.py::test_simple";
+        let executor = create_executor(
+            ExecutionMode::Subprocess,
+            PathBuf::from("python"),
+            dir.path(),
+        )
+        .unwrap();
+        let result = executor.run_test(node_id).await.unwrap();
+        assert_eq!(result.outcome, TestOutcome::Passed, "{:?}", result.message);
+    }
+
     #[test]
     fn test_create_executor_subprocess() {
-        let executor = create_executor(ExecutionMode::Subprocess, PathBuf::from("python"));
+        let executor = create_executor(
+            ExecutionMode::Subprocess,
+            PathBuf::from("python"),
+            Path::new("."),
+        );
         assert!(executor.is_ok());
         let executor = executor.unwrap();
         assert_eq!(executor.execution_mode(), "subprocess");
@@ -678,7 +734,8 @@ mod tests {
     #[test]
     fn test_create_executor_auto() {
         // Auto mode should succeed (either embedded or subprocess)
-        let executor = create_executor(ExecutionMode::Auto, PathBuf::from("python"));
+        let executor =
+            create_executor(ExecutionMode::Auto, PathBuf::from("python"), Path::new("."));
         assert!(executor.is_ok());
         let executor = executor.unwrap();
         // Should be either "embedded" or "subprocess"
@@ -692,7 +749,11 @@ mod tests {
     fn test_create_executor_embedded() {
         // Only test if embedded Python is available
         if crate::embedded::EmbeddedExecutor::is_available() {
-            let executor = create_executor(ExecutionMode::Embedded, PathBuf::from("python"));
+            let executor = create_executor(
+                ExecutionMode::Embedded,
+                PathBuf::from("python"),
+                Path::new("."),
+            );
             assert!(executor.is_ok());
             let executor = executor.unwrap();
             assert_eq!(executor.execution_mode(), "embedded");

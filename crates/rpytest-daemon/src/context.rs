@@ -186,7 +186,8 @@ impl RepoContext {
                     info!(
                         "Auto mode: using subprocess executor (use --execution-mode pooled for warm workers)"
                     );
-                    let executor = create_executor(ExecutionMode::Subprocess, python_path.clone())?;
+                    let executor =
+                        create_executor(ExecutionMode::Subprocess, python_path.clone(), repo_path)?;
                     (
                         executor,
                         ExecutionState::Fixed {
@@ -195,7 +196,7 @@ impl RepoContext {
                     )
                 }
                 other => {
-                    let executor = create_executor(other, python_path.clone())?;
+                    let executor = create_executor(other, python_path.clone(), repo_path)?;
                     let mode = match executor.execution_mode() {
                         "embedded" => ExecutionMode::Embedded,
                         "pooled" => ExecutionMode::Pooled,
