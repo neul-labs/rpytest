@@ -354,12 +354,25 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
     ) -> Result<RunSummary> {
+        self.run_tests_with_junit(node_ids, workers, maxfail, None)
+            .await
+    }
+
+    pub(crate) async fn run_tests_with_junit(
+        &mut self,
+        node_ids: &[String],
+        workers: Option<u32>,
+        maxfail: Option<u32>,
+        junit_dir: Option<PathBuf>,
+    ) -> Result<RunSummary> {
         self.total_runs += 1;
 
         // Configure executor
         let mut config = ExecutorConfig::new();
         config.workers = workers;
         config.maxfail = maxfail;
+        let report_skips = junit_dir.is_some();
+        config.junit_dir = junit_dir;
         {
             let mut executor = self.executor.lock();
             executor.configure(config);
@@ -373,7 +386,8 @@ impl RepoContext {
 
             for node_id in node_ids {
                 if let Some(node) = inventory.get(node_id) {
-                    if node.skip {
+                    // Let pytest record the actual skip reason in its JUnit report.
+                    if node.skip && !report_skips {
                         skipped_count += 1;
                     } else {
                         runnable.push(node_id.clone());

@@ -94,7 +94,7 @@ while run_count < max_runs:
             try:
                 plugin = WorkerPlugin()
                 exit_code = pytest.main(
-                    request['tests'] + ['-q', '--tb=short', '-p', 'no:cacheprovider'],
+                    request['tests'] + request.get('args', []) + ['-q', '--tb=short', '-p', 'no:cacheprovider'],
                     plugins=[plugin]
                 )
             finally:
@@ -130,7 +130,10 @@ send_response({'status': 'shutdown'})
 #[serde(tag = "command")]
 enum WorkerRequest {
     #[serde(rename = "run")]
-    Run { tests: Vec<String> },
+    Run {
+        tests: Vec<String>,
+        args: Vec<String>,
+    },
     #[serde(rename = "ping")]
     Ping,
     #[serde(rename = "shutdown")]
@@ -383,6 +386,14 @@ impl Worker {
     /// Requires the worker to be in `Ready` state. Transitions to `Busy` during
     /// execution, then back to `Ready` on success or `Recycling` on error.
     pub async fn run_tests(&mut self, tests: Vec<String>) -> Result<Vec<TestResult>> {
+        self.run_tests_with_args(tests, Vec::new()).await
+    }
+
+    async fn run_tests_with_args(
+        &mut self,
+        tests: Vec<String>,
+        args: Vec<String>,
+    ) -> Result<Vec<TestResult>> {
         // Validate state transition: Ready -> Busy
         if !self.state.is_ready() {
             return Err(DaemonError::Other(format!(
@@ -395,7 +406,7 @@ impl Worker {
             started_at: Instant::now(),
         };
 
-        let result = self.execute_tests(tests).await;
+        let result = self.execute_tests(tests, args).await;
 
         // Transition back based on result and run count
         match result {
@@ -428,8 +439,12 @@ impl Worker {
     }
 
     /// Internal test execution without state management.
-    async fn execute_tests(&mut self, tests: Vec<String>) -> Result<Vec<TestResult>> {
-        let request = WorkerRequest::Run { tests };
+    async fn execute_tests(
+        &mut self,
+        tests: Vec<String>,
+        args: Vec<String>,
+    ) -> Result<Vec<TestResult>> {
+        let request = WorkerRequest::Run { tests, args };
         let request_json = serde_json::to_string(&request)
             .map_err(|e| DaemonError::Other(format!("Failed to serialize request: {}", e)))?;
 
@@ -654,6 +669,14 @@ impl WorkerPool {
 
     /// Execute a batch of tests on an available worker.
     pub async fn execute_batch(&self, tests: Vec<String>) -> Vec<TestResult> {
+        self.execute_batch_with_args(tests, Ok(Vec::new())).await
+    }
+
+    async fn execute_batch_with_args(
+        &self,
+        tests: Vec<String>,
+        args: Result<Vec<String>>,
+    ) -> Vec<TestResult> {
         if tests.is_empty() {
             return Vec::new();
         }
@@ -684,7 +707,11 @@ impl WorkerPool {
         };
 
         let mut worker = worker;
-        let results = match worker.run_tests(tests.clone()).await {
+        let execution = match args {
+            Ok(args) => worker.run_tests_with_args(tests.clone(), args).await,
+            Err(e) => Err(e),
+        };
+        let results = match execution {
             Ok(r) => r,
             Err(e) => {
                 warn!("Worker error: {}", e);
@@ -713,6 +740,15 @@ impl WorkerPool {
 
     /// Execute multiple batches in parallel.
     pub async fn execute_parallel(self: &Arc<Self>, batches: Vec<Vec<String>>) -> Vec<TestResult> {
+        self.execute_parallel_with_config(batches, &crate::executor::ExecutorConfig::new())
+            .await
+    }
+
+    pub(crate) async fn execute_parallel_with_config(
+        self: &Arc<Self>,
+        batches: Vec<Vec<String>>,
+        config: &crate::executor::ExecutorConfig,
+    ) -> Vec<TestResult> {
         if batches.is_empty() {
             return Vec::new();
         }
@@ -722,7 +758,9 @@ impl WorkerPool {
             .into_iter()
             .map(|batch| {
                 let pool = Arc::clone(self);
-                tokio::spawn(async move { pool.execute_batch(batch).await })
+                let args =
+                    crate::executor::pytest_args(&config.extra_args, config.junit_dir.as_deref());
+                tokio::spawn(async move { pool.execute_batch_with_args(batch, args).await })
             })
             .collect();
 
@@ -949,6 +987,7 @@ mod tests {
     fn test_worker_request_serialization() {
         let request = WorkerRequest::Run {
             tests: vec!["test_a.py::test_1".to_string()],
+            args: vec![],
         };
         let json = serde_json::to_string(&request).unwrap();
         assert!(json.contains("\"command\":\"run\""));

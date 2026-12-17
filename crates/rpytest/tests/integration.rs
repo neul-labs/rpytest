@@ -184,3 +184,22 @@ fn test_no_tests_selected_exits_5() {
     // pytest exits with 5 (NO_TESTS_COLLECTED) when nothing is selected.
     cmd.assert().code(5);
 }
+
+#[test]
+#[cfg(unix)]
+#[ignore = "Requires pytest and the compiled rpytest-daemon on PATH"]
+fn junit_matches_pytest() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let daemon = which::which("rpytest-daemon").unwrap();
+    let python = which::which("python3")
+        .or_else(|_| which::which("python"))
+        .unwrap();
+    let status = std::process::Command::new(python)
+        .arg(root.join("tests/junit_golden.py"))
+        .arg(assert_cmd::cargo::cargo_bin("rpytest"))
+        .arg(daemon)
+        .arg(root.join("../../example_tests/test_example.py"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+}

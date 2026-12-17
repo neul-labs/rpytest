@@ -280,12 +280,10 @@ rpytest --json > results.json
 
 ### `--junitxml` PATH
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
-Create JUnit XML report.
+Write a JUnit XML report for a test run, including failed and skipped tests. rpytest combines reports from all worker batches into one file and creates missing parent directories. The report retains pytest's test names, tracebacks, skip reasons, and source file and line. The suite name follows pytest's `junit_suite_name` setting for nonempty runs. Use `--junit-prefix PREFIX` to prepend a component to testcase class names.
 
 ```bash
-rpytest --junitxml=report.xml
+rpytest -n 2 --junitxml=artifacts/report.xml
 ```
 
 ## Capture

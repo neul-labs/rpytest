@@ -127,6 +127,10 @@ pub struct Cli {
     #[arg(long = "junitxml", value_name = "PATH")]
     pub junitxml: Option<PathBuf>,
 
+    /// Prepend a prefix to JUnit test class names.
+    #[arg(long = "junit-prefix", alias = "junitprefix")]
+    pub junit_prefix: Option<String>,
+
     /// Show N slowest test durations (0 for all).
     #[arg(long = "durations", value_name = "N")]
     pub durations: Option<u32>,
@@ -277,7 +281,7 @@ impl Cli {
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 26] = [
+        let checks: [(&'static str, bool); 25] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
@@ -288,7 +292,6 @@ impl Cli {
             ("--ignore-glob", !self.ignore_glob.is_empty()),
             ("--override-ini", !self.override_ini.is_empty()),
             ("-p", !self.plugins.is_empty()),
-            ("--junitxml", self.junitxml.is_some()),
             ("--durations", self.durations.is_some()),
             ("--durations-min", self.durations_min.is_some()),
             ("--capture", self.capture.is_some()),
@@ -746,7 +749,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             cli.unimplemented_flags(),
-            vec!["--lf", "--tb", "--ignore", "--junitxml", "--reruns"]
+            vec!["--lf", "--tb", "--ignore", "--reruns"]
         );
     }
 
