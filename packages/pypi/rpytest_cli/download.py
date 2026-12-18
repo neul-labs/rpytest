@@ -11,7 +11,7 @@ from pathlib import Path
 
 # GitHub release URL pattern
 RELEASE_URL = "https://github.com/neul-labs/rpytest/releases/download"
-VERSION = "0.1.2"
+VERSION = "0.1.3"
 
 
 def get_platform_target() -> str:

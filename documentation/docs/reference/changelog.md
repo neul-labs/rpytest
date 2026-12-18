@@ -2,6 +2,38 @@
 
 All notable changes to rpytest are documented here.
 
+## [0.1.3] - 2026-12-18
+
+### Added
+
+- JUnit XML reports (`--junitxml`) for isolated and parallel runs; worker
+  results are merged into one report that keeps case names, failure details
+  and timestamps (#49)
+- A warning on stderr naming any pytest flag that rpytest accepts but does
+  not implement yet (#34)
+
+### Fixed
+
+- `cargo install rpytest` compiles on Windows again: `default_socket_path`
+  returns a `PathBuf` there. CI now builds on `windows-latest` (#51, fixes #18)
+- The subprocess executor runs pytest from the repository root, so runs no
+  longer fail with "file not found" when the daemon was started from another
+  directory or with `--rootdir` (#50)
+- `-k` and `-m` expressions are parsed before filtering, the same way for
+  cached, fresh and collect-only runs; invalid syntax is reported before
+  connecting to the daemon (#44)
+- Path filters match on node-ID component boundaries, so `tests/unit` no
+  longer also selects `tests/unit_slow/...` (#39)
+- rpytest exits with status 5 when no tests are selected, as pytest does (#33)
+- `-x`/`--exitfirst` stops after the first failure; `-x` and `--maxfail`
+  override each other, last one wins (#32)
+- Aborted pytest subprocesses are reported as errors, and literal
+  parametrization IDs are collected as pytest names them (#20)
+
+### Changed
+
+- Python 3.10 or newer is required; Python 3.9 is end of life
+
 ## [0.1.2] - 2026-05-07
 
 ### Added
@@ -115,7 +147,7 @@ rpytest follows [Semantic Versioning](https://semver.org):
 
 ## Upgrading
 
-### From 0.1.x to 0.1.2
+### From 0.1.x to 0.1.3
 
 No breaking changes. Direct upgrade supported.
 

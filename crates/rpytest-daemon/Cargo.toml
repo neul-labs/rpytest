@@ -24,8 +24,8 @@ subprocess-only = []
 
 [dependencies]
 # Workspace dependencies
-rpytest-core = { version = "0.1.2", path = "../rpytest-core" }
-rpytest-ipc = { version = "0.1.2", path = "../rpytest-ipc" }
+rpytest-core = { version = "0.1.3", path = "../rpytest-core" }
+rpytest-ipc = { version = "0.1.3", path = "../rpytest-ipc" }
 
 # PyO3 for embedded Python execution (optional)
 # Uses abi3 stable ABI for Python 3.8+ compatibility
