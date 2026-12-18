@@ -54,6 +54,24 @@ jobs:
       - name: Run tests
         run: cargo test --all
 
+  build-windows:
+    # Building on Windows catches Unix-only code, such as the socket path type
+    # that broke `cargo install rpytest` on Windows (#18).
+    name: Build (windows-latest)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --workspace --all-targets
+
+      - name: Run IPC tests
+        run: cargo test -p rpytest-ipc
+
   test-python:
     name: Python Tests
     runs-on: ubuntu-latest
