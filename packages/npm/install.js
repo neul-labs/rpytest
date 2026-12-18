@@ -5,7 +5,7 @@ const https = require("https");
 const path = require("path");
 const { execSync } = require("child_process");
 
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const RELEASE_URL = "https://github.com/neul-labs/rpytest/releases/download";
 
 function getTarget() {
