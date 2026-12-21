@@ -203,3 +203,20 @@ fn junit_matches_pytest() {
         .unwrap();
     assert!(status.success());
 }
+
+/// Log lines must not reach stdout, where results and JSON are written.
+#[test]
+#[ignore = "Requires the compiled rpytest-daemon"]
+fn logs_stay_off_stdout() {
+    let temp = create_test_project();
+    let output = Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .args(["--collect-only", "-v"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("test_pass"), "{}", stdout);
+    assert!(!stdout.contains("INFO"), "{}", stdout);
+    assert!(!stdout.contains("Connect"), "{}", stdout);
+}
