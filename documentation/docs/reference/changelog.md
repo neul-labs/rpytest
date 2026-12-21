@@ -9,6 +9,8 @@ All notable changes to rpytest are documented here.
 - Files that skip themselves at module level (`pytest.importorskip`,
   `allow_module_level=True`) and parameter values over 100 characters are
   collected by pytest, so their IDs match pytest's (#75)
+- Embedded-python runs no longer interleave when two start at once, which
+  broke output capture with "I/O operation on closed file" (#77)
 - The CLI's log lines go to stderr, so stdout carries only results; routine
   INFO lines are shown with `-v`, debug lines with `-vv` (#61)
 - One unknown node ID no longer turns a whole pytest batch into errors: the
