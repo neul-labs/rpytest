@@ -637,36 +637,70 @@ fn is_process_alive(pid: u32) -> bool {
     }
 }
 
+/// Names the daemon binary may have next to a CLI binary called `cli_name`.
+///
+/// Release archives and Homebrew install `rpytest` and `rpytest-daemon` side by
+/// side. The npm and PyPI packages keep one binary per platform, named
+/// `rpytest-<target>` and `rpytest-daemon-<target>`, so a CLI with a target
+/// suffix looks for the daemon with the same suffix first.
+fn daemon_names_for(cli_name: &str) -> Vec<String> {
+    let exe = std::env::consts::EXE_SUFFIX;
+    let stem = cli_name.strip_suffix(exe).unwrap_or(cli_name);
+    let mut names = Vec::new();
+    if let Some(suffix) = stem.strip_prefix("rpytest-") {
+        if !suffix.is_empty() && !suffix.starts_with("daemon") {
+            names.push(format!("rpytest-daemon-{suffix}{exe}"));
+        }
+    }
+    names.push(format!("rpytest-daemon{exe}"));
+    names
+}
+
 /// Find the rpytest-daemon binary.
-fn find_daemon_binary() -> Result<std::path::PathBuf> {
-    use std::path::Path;
+///
+/// Looks next to the running CLI first, then on `PATH`, then in the usual
+/// build and install locations.
+pub fn find_daemon_binary() -> Result<std::path::PathBuf> {
+    use std::path::PathBuf;
 
-    // First, try to find it relative to the current executable
+    let exe = std::env::consts::EXE_SUFFIX;
+
     if let Ok(current_exe) = std::env::current_exe() {
-        let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
-
-        // Check for rpytest-daemon in the same directory
-        let daemon_path = current_dir.join("rpytest-daemon");
-        if daemon_path.exists() {
-            return Ok(daemon_path);
+        if let (Some(dir), Some(name)) = (
+            current_exe.parent(),
+            current_exe.file_name().and_then(|n| n.to_str()),
+        ) {
+            for daemon_name in daemon_names_for(name) {
+                let candidate = dir.join(daemon_name);
+                if candidate.is_file() {
+                    return Ok(candidate);
+                }
+            }
         }
     }
 
-    // Try common locations
+    if let Ok(path) = which::which("rpytest-daemon") {
+        return Ok(path);
+    }
+
     let candidates = [
-        std::path::PathBuf::from("target/debug/rpytest-daemon"),
-        std::path::PathBuf::from("target/release/rpytest-daemon"),
-        std::path::PathBuf::from("/usr/local/bin/rpytest-daemon"),
-        std::path::PathBuf::from("/usr/bin/rpytest-daemon"),
+        PathBuf::from(format!("target/debug/rpytest-daemon{exe}")),
+        PathBuf::from(format!("target/release/rpytest-daemon{exe}")),
+        PathBuf::from("/usr/local/bin/rpytest-daemon"),
+        PathBuf::from("/usr/bin/rpytest-daemon"),
     ];
 
     for candidate in candidates {
-        if candidate.exists() {
+        if candidate.is_file() {
             return Ok(candidate);
         }
     }
 
-    anyhow::bail!("Could not find rpytest-daemon binary. Please ensure it is built and in PATH.")
+    anyhow::bail!(
+        "Could not find the rpytest-daemon binary. Install it next to rpytest \
+         (release archives, Homebrew, pip and npm include it from the next release), \
+         put it on PATH, or run `cargo install rpytest-daemon`."
+    )
 }
 
 /// Stale context cleanup.
@@ -748,6 +782,22 @@ pub struct CleanupResult {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn daemon_is_looked_up_with_the_cli_target_suffix() {
+        let exe = std::env::consts::EXE_SUFFIX;
+        assert_eq!(
+            daemon_names_for(&format!("rpytest{exe}")),
+            vec![format!("rpytest-daemon{exe}")]
+        );
+        assert_eq!(
+            daemon_names_for(&format!("rpytest-x86_64-unknown-linux-gnu{exe}")),
+            vec![
+                format!("rpytest-daemon-x86_64-unknown-linux-gnu{exe}"),
+                format!("rpytest-daemon{exe}"),
+            ]
+        );
+    }
 
     #[test]
     fn test_lifecycle_config_default() {

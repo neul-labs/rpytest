@@ -49,7 +49,10 @@ cargo install rpytest rpytest-daemon
 !!! warning "Both binaries required"
     rpytest delegates execution to a separate `rpytest-daemon` binary.
     When installing via `cargo install`, you must install both packages.
-    `pip`, `brew`, and `npm` distributions bundle everything together.
+    `pip`, `brew`, and `npm` distributions bundle both binaries from the
+    release after 0.1.3. With 0.1.3 or earlier they ship only the CLI, so also
+    run `cargo install rpytest-daemon`. rpytest looks for the daemon next to
+    its own binary first, then on `PATH`.
 
 ### Embedded Python (optional)
 

@@ -6,6 +6,9 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- Release archives, the Homebrew formula and the pip and npm packages include
+  `rpytest-daemon` next to `rpytest`, and the CLI also finds the daemon on
+  `PATH` or under its platform-specific name (#21)
 - Collected test IDs match pytest's: parametrize IDs are no longer truncated or
   rewritten, non-ASCII values are escaped as pytest escapes them, and files
   whose IDs depend on runtime values are collected by pytest itself.

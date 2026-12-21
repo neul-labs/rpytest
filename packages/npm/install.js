@@ -59,9 +59,11 @@ async function install() {
   const binDir = path.join(__dirname, "bin");
   const target = getTarget();
   const platformBinary = path.join(binDir, `rpytest-${target}`);
+  // The CLI starts the daemon from the file next to it with the same suffix.
+  const platformDaemon = path.join(binDir, `rpytest-daemon-${target}`);
 
-  // Skip if platform binary already exists (bundled in the package)
-  if (fs.existsSync(platformBinary)) {
+  // Skip if both platform binaries already exist (bundled in the package)
+  if (fs.existsSync(platformBinary) && fs.existsSync(platformDaemon)) {
     console.log(`rpytest ${VERSION} for ${target} already present.`);
     return;
   }
@@ -100,22 +102,25 @@ async function install() {
     process.exit(1);
   }
 
-  // Find the extracted binary and move it to platform-specific name
+  // Move the CLI and the daemon to their platform-specific names
   const extractedFiles = fs.readdirSync(tmpDir);
-  const binaryFile = extractedFiles.find((f) => f === "rpytest");
-  if (!binaryFile) {
-    console.error("Binary not found in archive");
-    process.exit(1);
+  for (const [name, dest] of [
+    ["rpytest", platformBinary],
+    ["rpytest-daemon", platformDaemon],
+  ]) {
+    if (!extractedFiles.includes(name)) {
+      console.error(`${name} not found in archive`);
+      process.exit(1);
+    }
+    fs.renameSync(path.join(tmpDir, name), dest);
+    fs.chmodSync(dest, 0o755);
   }
-
-  fs.renameSync(path.join(tmpDir, binaryFile), platformBinary);
-  fs.chmodSync(platformBinary, 0o755);
 
   // Cleanup
   fs.rmSync(tmpDir, { recursive: true, force: true });
   fs.unlinkSync(archivePath);
 
-  console.log(`Installed rpytest ${VERSION} at ${platformBinary}`);
+  console.log(`Installed rpytest ${VERSION} at ${platformBinary} (daemon: ${platformDaemon})`);
 }
 
 install().catch((err) => {
