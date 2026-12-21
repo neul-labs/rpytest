@@ -6,6 +6,6 @@ mod lifecycle;
 pub use client::DaemonManager;
 #[allow(unused_imports)]
 pub use lifecycle::{
-    CleanupResult, ContextCleaner, DaemonInfo, DaemonState, HealthCheckResult, LifecycleConfig,
-    LifecycleManager,
+    open_daemon_log, CleanupResult, ContextCleaner, DaemonInfo, DaemonState, HealthCheckResult,
+    LifecycleConfig, LifecycleManager,
 };

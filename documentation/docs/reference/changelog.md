@@ -6,6 +6,9 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- A daemon started by the CLI writes its output to `rpytest.log` in the
+  runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
+  discarding it; connect failures and `--daemon-status` show the path (#62)
 - `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
