@@ -6,6 +6,10 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- One unknown node ID no longer turns a whole pytest batch into errors: the
+  IDs pytest could not find are reported on their own with pytest's message,
+  the rest of the batch runs, and failed and errored tests are listed in a
+  short test summary (#58)
 - `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
