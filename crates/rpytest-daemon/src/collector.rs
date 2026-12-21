@@ -1,10 +1,16 @@
 //! Native AST-based test collection using RustPython parser.
 //!
 //! This collector uses pure Rust AST parsing to find tests without importing pytest.
-//! It's faster than pytest collection but may not detect all tests that pytest does.
+//! Test IDs must match pytest's exactly, because they are passed back to pytest
+//! to run the tests. Static collection is used only for files whose IDs are
+//! certain from the source (see `audit_module` and `param_ids`); other files,
+//! or the whole suite when its configuration changes discovery, are reported
+//! in `NativeCollection` so the caller can let pytest collect them.
 
 use crate::error::Result;
 use crate::models::{NativeTestNode, ParameterizedTestNode};
+use crate::param_ids;
+use crate::pytest_config::{self, PytestConfig};
 use rayon::prelude::*;
 use rustpython_ast::{self as ast, ExprAttribute, ExprName};
 use rustpython_parser::Parse;
@@ -69,6 +75,44 @@ enum ValueCategory {
     List,
     Simple,
 }
+
+/// Result of static collection.
+#[derive(Debug, Default)]
+pub struct NativeCollection {
+    /// Tests found statically. Tests from `pytest_files` are included as a
+    /// best effort, for when pytest cannot be run.
+    pub nodes: Vec<NativeTestNode>,
+    /// Test files (relative to the repository) whose IDs only pytest can give.
+    pub pytest_files: Vec<String>,
+    /// Set when the configuration affects every file, so pytest should
+    /// collect the whole suite. Holds the reason, for logging.
+    pub whole_suite_reason: Option<String>,
+}
+
+/// What conftest files mean for static collection.
+#[derive(Debug, Default)]
+struct ConftestScan {
+    /// A conftest changes collection for every file (collection hooks,
+    /// `collect_ignore`, ...).
+    whole_suite_reason: Option<String>,
+    /// Directories whose test files may get IDs from conftest fixtures with
+    /// `params`, `pytest_plugins` or `pytest_generate_tests`.
+    tainted_dirs: Vec<PathBuf>,
+}
+
+/// conftest hooks that change which tests exist or what they are called.
+const COLLECTION_HOOKS: &[&str] = &[
+    "pytest_collect_file",
+    "pytest_collect_directory",
+    "pytest_pycollect_makeitem",
+    "pytest_pycollect_makemodule",
+    "pytest_ignore_collect",
+    "pytest_make_parametrize_id",
+    "pytest_collection",
+];
+
+/// conftest names that add tests or parameters to the files below them.
+const SUBTREE_HOOKS: &[&str] = &["pytest_generate_tests"];
 
 /// Native test collector using RustPython AST parsing.
 #[derive(Debug, Clone)]
@@ -139,31 +183,199 @@ impl NativeCollector {
 
     /// Collect all tests using AST parsing.
     pub fn collect(&self) -> Result<Vec<NativeTestNode>> {
+        Ok(self.collect_detailed()?.nodes)
+    }
+
+    /// Collect tests and report which files need pytest's own collection.
+    pub fn collect_detailed(&self) -> Result<NativeCollection> {
         self.fixture_params.lock().unwrap().clear();
 
-        // Find all test files
-        let test_files = self.find_test_files()?;
+        let config = PytestConfig::load(&self.repo_path);
+        let roots = pytest_config::collection_roots(&self.repo_path, &config);
+        let (test_files, conftests) = self.find_files(&roots)?;
+        let scan = self.scan_conftests(&conftests);
+        let whole_suite_reason = config
+            .needs_pytest()
+            .map(|reason| {
+                format!(
+                    "{} in {}",
+                    reason,
+                    config.source.as_deref().unwrap_or("the environment")
+                )
+            })
+            .or(scan.whole_suite_reason.clone());
 
-        // Parse files in parallel and collect results without mutex contention
-        // Each thread returns its own Vec, then we flatten at the end
-        let all_tests: Vec<NativeTestNode> = test_files
+        // Parse files in parallel; each thread returns its own results.
+        let parsed: Vec<(String, Vec<NativeTestNode>, bool)> = test_files
             .par_iter()
-            .filter_map(|file| self.parse_test_file(file).ok())
-            .flatten()
+            .map(|file| self.parse_test_file_checked(file, &scan.tainted_dirs))
             .collect();
 
-        // Store the collected tests for fixture expansion
+        let mut nodes = Vec::new();
+        let mut uncertain = Vec::new();
+        let mut pytest_files = Vec::new();
+        for (relative_path, tests, certain) in parsed {
+            if certain {
+                nodes.extend(tests);
+            } else {
+                pytest_files.push(relative_path);
+                uncertain.extend(tests);
+            }
+        }
+
+        // Best effort for files pytest will collect: expand fixture params.
         {
             let mut tests = self.tests.lock().unwrap();
             tests.clear();
-            tests.extend(all_tests);
+            tests.extend(uncertain);
+        }
+        nodes.extend(self.expand_tests_by_fixture_params());
+        pytest_files.sort();
+
+        debug!(
+            "Collected {} native tests; {} files need pytest collection",
+            nodes.len(),
+            pytest_files.len()
+        );
+        Ok(NativeCollection {
+            nodes,
+            pytest_files,
+            whole_suite_reason,
+        })
+    }
+
+    /// Parse a test file and decide whether its static IDs are certain.
+    fn parse_test_file_checked(
+        &self,
+        path: &Path,
+        tainted_dirs: &[PathBuf],
+    ) -> (String, Vec<NativeTestNode>, bool) {
+        let relative_path = path
+            .strip_prefix(&self.repo_path)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let content = match std::fs::read_to_string(path) {
+            Ok(c) => c,
+            Err(e) => {
+                warn!("Failed to read {}: {}", path.display(), e);
+                return (relative_path, Vec::new(), false);
+            }
+        };
+        let stmts = match ast::Suite::parse(&content, "<test>") {
+            Ok(stmts) => stmts,
+            Err(e) => {
+                debug!("Cannot parse {} statically: {}", path.display(), e);
+                return (relative_path, Vec::new(), false);
+            }
+        };
+        let tainted = tainted_dirs.iter().any(|dir| path.starts_with(dir));
+        let certain = !tainted && audit_module(&stmts);
+        let tests = self
+            .extract_tests_from_ast(&stmts, path, &content)
+            .unwrap_or_default();
+        (relative_path, tests, certain)
+    }
+
+    /// Find test files and conftest files the way pytest does by default:
+    /// start at `testpaths` (or the rootdir), skip `norecursedirs` and
+    /// virtualenvs, and match `test_*.py` and `*_test.py`.
+    fn find_files(&self, roots: &[PathBuf]) -> Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+        let mut test_files = std::collections::BTreeSet::new();
+        let mut conftests = std::collections::BTreeSet::new();
+
+        for root in roots {
+            // conftest files between the rootdir and a testpath also apply.
+            let mut dir = if root.is_dir() {
+                Some(root.as_path())
+            } else {
+                root.parent()
+            };
+            while let Some(current) = dir {
+                let conftest = current.join("conftest.py");
+                if conftest.is_file() {
+                    conftests.insert(conftest);
+                }
+                if current == self.repo_path || !current.starts_with(&self.repo_path) {
+                    break;
+                }
+                dir = current.parent();
+            }
+
+            let walker = walkdir::WalkDir::new(root)
+                .follow_links(true)
+                .into_iter()
+                .filter_entry(|entry| {
+                    entry.depth() == 0
+                        || !entry.file_type().is_dir()
+                        || !pytest_config::is_ignored_dir(entry.path())
+                });
+            for entry in walker {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        debug!("Skipping unreadable path: {}", e);
+                        continue;
+                    }
+                };
+                if entry.file_type().is_dir() {
+                    continue;
+                }
+                let path = entry.path();
+                if path.file_name().is_some_and(|n| n == "conftest.py") {
+                    conftests.insert(path.to_path_buf());
+                } else if is_test_file(path)
+                    || (entry.depth() == 0 && path.extension().is_some_and(|e| e == "py"))
+                {
+                    test_files.insert(path.to_path_buf());
+                }
+            }
         }
 
-        // Post-process: expand tests based on fixture parametrization
-        let expanded_tests = self.expand_tests_by_fixture_params();
+        debug!("Found {} test files", test_files.len());
+        Ok((
+            test_files.into_iter().collect(),
+            conftests.into_iter().collect(),
+        ))
+    }
 
-        debug!("Collected {} native tests", expanded_tests.len());
-        Ok(expanded_tests)
+    /// Look for conftest content that changes test IDs or discovery.
+    fn scan_conftests(&self, conftests: &[PathBuf]) -> ConftestScan {
+        let mut scan = ConftestScan::default();
+        for conftest in conftests {
+            let dir = conftest.parent().unwrap_or(&self.repo_path).to_path_buf();
+            let shown = conftest
+                .strip_prefix(&self.repo_path)
+                .unwrap_or(conftest)
+                .display()
+                .to_string();
+            let stmts = match std::fs::read_to_string(conftest)
+                .ok()
+                .and_then(|text| ast::Suite::parse(&text, "<conftest>").ok())
+            {
+                Some(stmts) => stmts,
+                None => {
+                    scan.whole_suite_reason
+                        .get_or_insert(format!("{} could not be parsed", shown));
+                    continue;
+                }
+            };
+            for name in defined_names(&stmts) {
+                if COLLECTION_HOOKS.contains(&name.as_str())
+                    || name == "collect_ignore"
+                    || name == "collect_ignore_glob"
+                {
+                    scan.whole_suite_reason
+                        .get_or_insert(format!("{} defines `{}`", shown, name));
+                } else if SUBTREE_HOOKS.contains(&name.as_str()) || name == "pytest_plugins" {
+                    scan.tainted_dirs.push(dir.clone());
+                }
+            }
+            if defines_parametrized_fixture(&stmts) {
+                scan.tainted_dirs.push(dir);
+            }
+        }
+        scan
     }
 
     /// Expand tests based on fixture parametrization.
@@ -284,71 +496,6 @@ impl NativeCollector {
         }
 
         compute_product(fixture_params, 0)
-    }
-
-    /// Find all test files in the repository.
-    fn find_test_files(&self) -> Result<Vec<PathBuf>> {
-        let mut test_files = Vec::new();
-
-        // Common test file patterns
-        for entry in walkdir::WalkDir::new(&self.repo_path)
-            .follow_links(true)
-            .into_iter()
-        {
-            let entry = entry?;
-            let path = entry.path().to_path_buf();
-
-            // Skip directories
-            if path.is_dir() {
-                continue;
-            }
-
-            // Skip venv and hidden directories
-            let path_str = path.to_string_lossy();
-            if path_str.contains("/.venv/")
-                || path_str.contains("/venv/")
-                || path_str.contains("/node_modules/")
-                || path_str.contains("/.git/")
-            {
-                continue;
-            }
-
-            // Check if it's a Python test file
-            if let Some(ext) = path.extension() {
-                if ext == "py" {
-                    let file_name = path.file_name().unwrap().to_string_lossy();
-                    // Match test_*.py or *_test.py patterns
-                    if file_name.starts_with("test_") || file_name.ends_with("_test.py") {
-                        test_files.push(path);
-                    }
-                }
-            }
-        }
-
-        debug!("Found {} test files", test_files.len());
-        Ok(test_files)
-    }
-
-    /// Parse a single test file and extract test nodes.
-    fn parse_test_file(&self, path: &PathBuf) -> Result<Vec<NativeTestNode>> {
-        let content = match std::fs::read_to_string(path) {
-            Ok(c) => c,
-            Err(e) => {
-                warn!("Failed to read {}: {}", path.display(), e);
-                return Ok(Vec::new());
-            }
-        };
-
-        // Parse using rustpython-parser
-        let syntax = ast::Suite::parse(&content, "<test>");
-
-        match syntax {
-            Ok(stmts) => self.extract_tests_from_ast(&stmts, path, &content),
-            Err(e) => {
-                warn!("Failed to parse {}: {}", path.display(), e);
-                Ok(Vec::new())
-            }
-        }
     }
 
     /// Convert a byte offset to a 1-based line number.
@@ -526,6 +673,23 @@ impl NativeCollector {
                 return None;
             }
 
+            // Use pytest's exact IDs when the arguments make them certain.
+            if let ast::Expr::Call(call) = decorator {
+                if let Some(exact) = param_ids::exact_parametrize(call) {
+                    return Some(ParameterizedTestNode {
+                        param_names: exact.argnames,
+                        param_values: exact
+                            .sets
+                            .into_iter()
+                            .map(|set| (set.values, Some(set.id), set.marks))
+                            .collect(),
+                        test_id: String::new(),
+                    });
+                }
+            }
+
+            // Best effort below: the file is collected by pytest instead
+            // (see `audit_module`), unless pytest cannot be run.
             // args[0] should be the parameter names string (e.g., "x" or "x,y")
             // args[1] should be the list of values
             if args.len() < 2 {
@@ -905,26 +1069,8 @@ impl NativeCollector {
             // Booleans - pytest uses capitalized True/False
             value.to_string()
         } else {
-            // Match pytest behavior: preserve most characters, only escape those that break node_id parsing
-            // pytest only needs to escape: [ ] / :: (node_id separators)
-            // Convert escape sequences to literal backslash representation (what pytest shows)
-            let sanitized = value
-                .replace('[', "_")
-                .replace(']', "_")
-                .replace("::", "_")
-                .replace('/', "_")
-                // Convert actual escape sequences to their escaped representation
-                .replace('\n', "\\n")
-                .replace('\r', "\\r")
-                .replace('\t', "\\t")
-                // Backslash itself should be escaped
-                .replace('\\', "\\");
-            // Limit length
-            if sanitized.len() > 30 {
-                format!("{}...", &sanitized[..27])
-            } else {
-                sanitized
-            }
+            // pytest escapes strings and keeps every other character.
+            param_ids::ascii_escaped_str(value)
         }
     }
 
@@ -1242,8 +1388,8 @@ impl NativeCollector {
     ) {
         let fn_name = &func.name;
 
-        // Check if it's a test function (starts with test_)
-        if fn_name.starts_with("test_") || fn_name.starts_with("Test") {
+        // pytest's default `python_functions` is the prefix "test".
+        if fn_name.starts_with("test") {
             let decorators = &func.decorator_list;
 
             // Skip methods decorated with @staticmethod, @classmethod, @property, @abstractmethod
@@ -1359,8 +1505,8 @@ impl NativeCollector {
     ) {
         let fn_name = &func.name;
 
-        // Check if it's a test function (starts with test_)
-        if fn_name.starts_with("test_") || fn_name.starts_with("Test") {
+        // pytest's default `python_functions` is the prefix "test".
+        if fn_name.starts_with("test") {
             let decorators = &func.decorator_list;
 
             // Skip methods decorated with @staticmethod, @classmethod, @property, @abstractmethod
@@ -1713,7 +1859,7 @@ impl NativeCollector {
             match stmt {
                 ast::Stmt::FunctionDef(func) => {
                     // Only process test methods not already defined in derived class
-                    if func.name.starts_with("test_")
+                    if func.name.starts_with("test")
                         && !existing_methods.contains(&func.name.to_string())
                     {
                         self.process_function_def_with_class_markers(
@@ -1725,7 +1871,7 @@ impl NativeCollector {
                     }
                 }
                 ast::Stmt::AsyncFunctionDef(func) => {
-                    if func.name.starts_with("test_")
+                    if func.name.starts_with("test")
                         && !existing_methods.contains(&func.name.to_string())
                     {
                         self.process_async_function_def_with_class_markers(
@@ -1870,15 +2016,20 @@ impl NativeCollector {
             let mut all_names = Vec::new();
             let mut all_values = Vec::new();
             let mut all_marks = Vec::new(); // Combine marks from all param sets
+            let mut ids = Vec::new();
 
-            for (names, values, _, marks) in combo {
+            for (names, values, custom_id, marks) in combo {
                 all_names.extend(names);
                 all_values.extend(values);
                 all_marks.extend(marks);
+                ids.push(custom_id);
             }
 
-            // Generate test ID using pytest-style format
-            let test_id = self.generate_pytest_id(&all_values, combo_idx);
+            // pytest joins each decorator's ID with "-", closest decorator first.
+            let test_id = match ids.into_iter().collect::<Option<Vec<_>>>() {
+                Some(ids) => ids.join("-"),
+                None => self.generate_pytest_id(&all_values, combo_idx),
+            };
 
             // Build node ID with test ID suffix
             let node_id = if class_name.is_empty() {
@@ -2034,6 +2185,249 @@ impl NativeCollector {
         }
         false
     }
+}
+
+/// Last component of a decorator or call target: `pytest.mark.parametrize`
+/// gives `parametrize`.
+fn terminal_name(expr: &ast::Expr) -> Option<&str> {
+    match expr {
+        ast::Expr::Call(call) => terminal_name(&call.func),
+        ast::Expr::Attribute(attr) => Some(attr.attr.as_str()),
+        ast::Expr::Name(name) => Some(name.id.as_str()),
+        _ => None,
+    }
+}
+
+/// Dotted name of a decorator or call target, e.g. `pytest.mark.parametrize`.
+fn dotted_name(expr: &ast::Expr) -> Option<String> {
+    match expr {
+        ast::Expr::Call(call) => dotted_name(&call.func),
+        ast::Expr::Attribute(attr) => Some(format!("{}.{}", dotted_name(&attr.value)?, attr.attr)),
+        ast::Expr::Name(name) => Some(name.id.to_string()),
+        _ => None,
+    }
+}
+
+fn is_test_name(name: &str) -> bool {
+    name.starts_with("test") || name.starts_with("Test")
+}
+
+/// Names bound at the top level of a module.
+fn defined_names(stmts: &[ast::Stmt]) -> Vec<String> {
+    let mut names = Vec::new();
+    for stmt in stmts {
+        match stmt {
+            ast::Stmt::FunctionDef(f) => names.push(f.name.to_string()),
+            ast::Stmt::AsyncFunctionDef(f) => names.push(f.name.to_string()),
+            ast::Stmt::ClassDef(c) => names.push(c.name.to_string()),
+            ast::Stmt::Assign(a) => {
+                for target in &a.targets {
+                    if let ast::Expr::Name(n) = target {
+                        names.push(n.id.to_string());
+                    }
+                }
+            }
+            ast::Stmt::AnnAssign(a) => {
+                if let ast::Expr::Name(n) = a.target.as_ref() {
+                    names.push(n.id.to_string());
+                }
+            }
+            ast::Stmt::AugAssign(a) => {
+                if let ast::Expr::Name(n) = a.target.as_ref() {
+                    names.push(n.id.to_string());
+                }
+            }
+            ast::Stmt::ImportFrom(i) => {
+                for alias in &i.names {
+                    let name = alias.asname.as_ref().unwrap_or(&alias.name);
+                    names.push(name.to_string());
+                }
+            }
+            ast::Stmt::Import(i) => {
+                for alias in &i.names {
+                    if let Some(asname) = &alias.asname {
+                        names.push(asname.to_string());
+                    }
+                }
+            }
+            ast::Stmt::If(s) => {
+                names.extend(defined_names(&s.body));
+                names.extend(defined_names(&s.orelse));
+            }
+            ast::Stmt::Try(s) => {
+                names.extend(defined_names(&s.body));
+                names.extend(defined_names(&s.orelse));
+                names.extend(defined_names(&s.finalbody));
+                for handler in &s.handlers {
+                    let ast::ExceptHandler::ExceptHandler(h) = handler;
+                    names.extend(defined_names(&h.body));
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+fn is_fixture_decorator(decorator: &ast::Expr) -> bool {
+    matches!(
+        dotted_name(decorator).as_deref(),
+        Some("pytest.fixture") | Some("fixture") | Some("pytest_asyncio.fixture")
+    )
+}
+
+/// A `@pytest.fixture(params=...)` at the top level of a module.
+fn defines_parametrized_fixture(stmts: &[ast::Stmt]) -> bool {
+    stmts.iter().any(|stmt| {
+        let decorators = match stmt {
+            ast::Stmt::FunctionDef(f) => &f.decorator_list,
+            ast::Stmt::AsyncFunctionDef(f) => &f.decorator_list,
+            _ => return false,
+        };
+        decorators.iter().any(|d| {
+            is_fixture_decorator(d)
+                && matches!(d, ast::Expr::Call(call)
+                    if call.keywords.iter().any(|k| k.arg.as_deref() == Some("params")))
+        })
+    })
+}
+
+/// Whether a function's decorators leave its test IDs certain.
+fn decorators_are_certain(decorators: &[ast::Expr], in_class: bool) -> bool {
+    decorators.iter().all(|decorator| {
+        let name = dotted_name(decorator);
+        match terminal_name(decorator) {
+            Some("parametrize") => {
+                name.as_deref() == Some("pytest.mark.parametrize")
+                    && matches!(decorator, ast::Expr::Call(call)
+                        if param_ids::exact_parametrize(call).is_some())
+            }
+            // pytest collects static and class methods, the collector does not.
+            Some("staticmethod") | Some("classmethod") | Some("abstractmethod") => !in_class,
+            _ => !is_fixture_decorator(decorator),
+        }
+    })
+}
+
+/// Whether an expression mentions `parametrize`, e.g. in `pytestmark`.
+fn mentions_parametrize(expr: &ast::Expr) -> bool {
+    match expr {
+        ast::Expr::Call(call) => {
+            terminal_name(&call.func) == Some("parametrize")
+                || call.args.iter().any(mentions_parametrize)
+        }
+        ast::Expr::Attribute(attr) => attr.attr.as_str() == "parametrize",
+        ast::Expr::List(list) => list.elts.iter().any(mentions_parametrize),
+        ast::Expr::Tuple(tuple) => tuple.elts.iter().any(mentions_parametrize),
+        _ => false,
+    }
+}
+
+fn class_is_certain(class: &ast::StmtClassDef) -> bool {
+    // Inheritance (including unittest.TestCase) and class-level marks that
+    // parametrize are left to pytest.
+    if !class.bases.is_empty()
+        || !class.keywords.is_empty()
+        || class.decorator_list.iter().any(mentions_parametrize)
+    {
+        return false;
+    }
+    class.body.iter().all(|stmt| match stmt {
+        ast::Stmt::FunctionDef(f) => {
+            !matches!(f.name.as_str(), "__init__" | "__new__")
+                && (!f.name.starts_with("test") || decorators_are_certain(&f.decorator_list, true))
+        }
+        ast::Stmt::AsyncFunctionDef(f) => {
+            !f.name.starts_with("test") || decorators_are_certain(&f.decorator_list, true)
+        }
+        ast::Stmt::ClassDef(nested) => {
+            if nested.name.starts_with("Test") {
+                class_is_certain(nested)
+            } else {
+                nested.bases.is_empty()
+            }
+        }
+        ast::Stmt::Assign(a) => a.targets.iter().all(|t| match t {
+            ast::Expr::Name(n) => {
+                let name = n.id.as_str();
+                !(name == "__test__"
+                    || name.starts_with("test")
+                    || (name == "pytestmark" && mentions_parametrize(&a.value)))
+            }
+            _ => true,
+        }),
+        _ => true,
+    })
+}
+
+/// Whether static collection gives exactly pytest's tests and IDs for a
+/// module. Anything the collector does not model (inheritance, unittest,
+/// imported or assigned tests, generated parameters, non-literal
+/// `parametrize` arguments, ...) makes the answer `false`.
+pub(crate) fn audit_module(stmts: &[ast::Stmt]) -> bool {
+    if defines_parametrized_fixture(stmts) {
+        return false;
+    }
+    for stmt in stmts {
+        let certain = match stmt {
+            ast::Stmt::FunctionDef(f) => {
+                f.name.as_str() != "pytest_generate_tests"
+                    && (!f.name.starts_with("test")
+                        || decorators_are_certain(&f.decorator_list, false))
+            }
+            ast::Stmt::AsyncFunctionDef(f) => {
+                !f.name.starts_with("test") || decorators_are_certain(&f.decorator_list, false)
+            }
+            ast::Stmt::ClassDef(c) => {
+                if c.name.starts_with("Test") {
+                    class_is_certain(c)
+                } else {
+                    // A subclass of unittest.TestCase is collected whatever its name.
+                    c.bases.iter().all(|base| {
+                        dotted_name(base).is_some_and(|name| {
+                            !name.contains("TestCase") && !name.contains("Test")
+                        })
+                    })
+                }
+            }
+            ast::Stmt::Assign(a) => a.targets.iter().all(|t| match t {
+                ast::Expr::Name(n) => {
+                    let name = n.id.as_str();
+                    !(is_test_name(name)
+                        || name == "__test__"
+                        || name == "pytest_plugins"
+                        || (name == "pytestmark" && mentions_parametrize(&a.value)))
+                }
+                _ => true,
+            }),
+            ast::Stmt::AnnAssign(_)
+            | ast::Stmt::AugAssign(_)
+            | ast::Stmt::ImportFrom(_)
+            | ast::Stmt::Import(_) => !defined_names(std::slice::from_ref(stmt))
+                .iter()
+                .any(|name| is_test_name(name) || name == "pytestmark"),
+            // Tests defined conditionally are not modelled.
+            ast::Stmt::If(_) | ast::Stmt::Try(_) => !defined_names(std::slice::from_ref(stmt))
+                .iter()
+                .any(|name| {
+                    is_test_name(name) || name == "pytestmark" || name == "pytest_generate_tests"
+                }),
+            ast::Stmt::With(w) => !w.body.iter().any(|s| {
+                matches!(
+                    s,
+                    ast::Stmt::FunctionDef(_)
+                        | ast::Stmt::AsyncFunctionDef(_)
+                        | ast::Stmt::ClassDef(_)
+                )
+            }),
+            ast::Stmt::For(_) | ast::Stmt::While(_) | ast::Stmt::Match(_) => true,
+            _ => true,
+        };
+        if !certain {
+            return false;
+        }
+    }
+    true
 }
 
 /// Check if a file is a Python test file.
@@ -2542,5 +2936,204 @@ class TestClass:
             test_method.line_number, 11,
             "test_method should be at line 11"
         );
+    }
+
+    fn sorted_ids(collection: &NativeCollection) -> Vec<String> {
+        let mut ids: Vec<String> = collection.nodes.iter().map(|t| t.node_id.clone()).collect();
+        ids.sort();
+        ids
+    }
+
+    /// Expected IDs come from `pytest --collect-only -q` (pytest 9.2).
+    #[test]
+    fn literal_parametrize_ids_match_pytest() {
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("test_literals.py"),
+            r#"
+import pytest
+
+@pytest.mark.parametrize("s", [
+    "a long string parameter that is longer than thirty characters",
+    "héllo",
+    "日本",
+    "a[b]c",
+    "https://example.com/a::b",
+    "tab\there",
+    "",
+])
+def test_strings(s):
+    pass
+
+@pytest.mark.parametrize("v", [[1], {"a": 1}, (1, 2), None, 1.5, -3, True, b"x\xff"])
+def test_objects(v):
+    pass
+
+@pytest.mark.parametrize("a,b", [(1, [2]), pytest.param(3, 4, id="custom/id[0]"), pytest.param(5, 6, marks=pytest.mark.slow)])
+def test_param(a, b):
+    pass
+
+@pytest.mark.parametrize("x", [1, 2])
+@pytest.mark.parametrize("y", ["p", "q"], ids=["P", "Q"])
+def test_stacked(x, y):
+    pass
+
+def testnounderscore():
+    pass
+"#,
+        )
+        .unwrap();
+
+        let collection = NativeCollector::new(dir.path()).collect_detailed().unwrap();
+        assert!(
+            collection.pytest_files.is_empty(),
+            "{:?}",
+            collection.pytest_files
+        );
+        assert_eq!(collection.whole_suite_reason, None);
+        let ids = sorted_ids(&collection);
+        let mut expected = vec![
+            "test_literals.py::test_strings[a long string parameter that is longer than thirty characters]",
+            "test_literals.py::test_strings[h\\xe9llo]",
+            "test_literals.py::test_strings[\\u65e5\\u672c]",
+            "test_literals.py::test_strings[a[b]c]",
+            "test_literals.py::test_strings[https://example.com/a::b]",
+            "test_literals.py::test_strings[tab\\there]",
+            "test_literals.py::test_strings[]",
+            "test_literals.py::test_objects[v0]",
+            "test_literals.py::test_objects[v1]",
+            "test_literals.py::test_objects[v2]",
+            "test_literals.py::test_objects[None]",
+            "test_literals.py::test_objects[1.5]",
+            "test_literals.py::test_objects[-3]",
+            "test_literals.py::test_objects[True]",
+            "test_literals.py::test_objects[x\\xff]",
+            "test_literals.py::test_param[1-b0]",
+            "test_literals.py::test_param[custom/id[0]]",
+            "test_literals.py::test_param[5-6]",
+            "test_literals.py::test_stacked[P-1]",
+            "test_literals.py::test_stacked[P-2]",
+            "test_literals.py::test_stacked[Q-1]",
+            "test_literals.py::test_stacked[Q-2]",
+            "test_literals.py::testnounderscore",
+        ];
+        expected.sort();
+        assert_eq!(ids, expected);
+        let slow = collection
+            .nodes
+            .iter()
+            .find(|t| t.node_id.ends_with("test_param[5-6]"))
+            .unwrap();
+        assert!(slow.markers.contains(&"slow".to_string()));
+    }
+
+    #[test]
+    fn non_ascii_params_do_not_panic() {
+        // Byte slicing used to panic in the middle of a multi-byte character.
+        let collector = NativeCollector::new(Path::new("."));
+        let value = "ééééééééééééééééééééééééééééééééééé";
+        assert_eq!(collector.format_param_value(value), "\\xe9".repeat(35));
+    }
+
+    #[test]
+    fn uncertain_files_are_left_to_pytest() {
+        let dir = TempDir::new().unwrap();
+        let cases = [
+            ("test_names.py", "import pytest\nVALUES = [1]\n@pytest.mark.parametrize('x', VALUES)\ndef test_a(x): pass\n"),
+            ("test_calls.py", "import pytest\n@pytest.mark.parametrize('x', [object(), len])\ndef test_a(x): pass\n"),
+            ("test_dups.py", "import pytest\n@pytest.mark.parametrize('x', [1, 1])\ndef test_a(x): pass\n"),
+            ("test_callable_ids.py", "import pytest\n@pytest.mark.parametrize('x', [1], ids=str)\ndef test_a(x): pass\n"),
+            ("test_unittest.py", "import unittest\nclass Checks(unittest.TestCase):\n    def test_a(self): pass\n"),
+            ("test_inherit.py", "class Base:\n    def test_a(self): pass\nclass TestChild(Base):\n    pass\n"),
+            ("test_fixture.py", "import pytest\n@pytest.fixture(params=[1, 2])\ndef num(request): return request.param\ndef test_a(num): pass\n"),
+            ("test_generate.py", "def pytest_generate_tests(metafunc): pass\ndef test_a(): pass\n"),
+            ("test_imported.py", "from helpers import test_shared\n"),
+            ("test_class_param.py", "import pytest\n@pytest.mark.parametrize('x', [1])\nclass TestA:\n    def test_a(self, x): pass\n"),
+            ("test_static.py", "class TestA:\n    @staticmethod\n    def test_a(): pass\n"),
+            ("test_syntax.py", "def test_a(:\n"),
+        ];
+        for (name, source) in cases {
+            fs::write(dir.path().join(name), source).unwrap();
+        }
+        fs::write(dir.path().join("test_plain.py"), "def test_a(): pass\n").unwrap();
+
+        let collection = NativeCollector::new(dir.path()).collect_detailed().unwrap();
+        let mut expected: Vec<&str> = cases.iter().map(|(name, _)| *name).collect();
+        expected.sort_unstable();
+        assert_eq!(collection.pytest_files, expected);
+        assert!(collection
+            .nodes
+            .iter()
+            .any(|t| t.node_id == "test_plain.py::test_a"));
+    }
+
+    #[test]
+    fn conftest_param_fixtures_taint_their_directory() {
+        let dir = TempDir::new().unwrap();
+        fs::create_dir_all(dir.path().join("a")).unwrap();
+        fs::create_dir_all(dir.path().join("b")).unwrap();
+        fs::write(
+            dir.path().join("a/conftest.py"),
+            "import pytest\n@pytest.fixture(params=['x', 'y'])\ndef thing(request): return request.param\n",
+        )
+        .unwrap();
+        fs::write(dir.path().join("a/test_a.py"), "def test_a(thing): pass\n").unwrap();
+        fs::write(dir.path().join("b/test_b.py"), "def test_b(thing): pass\n").unwrap();
+
+        let collection = NativeCollector::new(dir.path()).collect_detailed().unwrap();
+        assert_eq!(collection.pytest_files, ["a/test_a.py"]);
+        assert!(collection
+            .nodes
+            .iter()
+            .any(|t| t.node_id == "b/test_b.py::test_b"));
+
+        fs::write(
+            dir.path().join("conftest.py"),
+            "collect_ignore = ['setup.py']\n",
+        )
+        .unwrap();
+        let collection = NativeCollector::new(dir.path()).collect_detailed().unwrap();
+        assert!(collection.whole_suite_reason.is_some());
+    }
+
+    #[test]
+    fn discovery_follows_testpaths_and_norecursedirs() {
+        let dir = TempDir::new().unwrap();
+        for sub in [
+            "tests",
+            "integrations/x/tests",
+            "tests/build",
+            "tests/.hidden",
+            "tests/env",
+        ] {
+            fs::create_dir_all(dir.path().join(sub)).unwrap();
+        }
+        fs::write(dir.path().join("tests/env/pyvenv.cfg"), "").unwrap();
+        for file in [
+            "tests/test_in.py",
+            "integrations/x/tests/test_out.py",
+            "tests/build/test_built.py",
+            "tests/.hidden/test_hidden.py",
+            "tests/env/test_venv.py",
+        ] {
+            fs::write(dir.path().join(file), "def test_a(): pass\n").unwrap();
+        }
+
+        let ids = sorted_ids(&NativeCollector::new(dir.path()).collect_detailed().unwrap());
+        assert_eq!(
+            ids,
+            [
+                "integrations/x/tests/test_out.py::test_a",
+                "tests/test_in.py::test_a"
+            ]
+        );
+
+        fs::write(
+            dir.path().join("pyproject.toml"),
+            "[tool.pytest.ini_options]\ntestpaths = [\"tests\"]\n",
+        )
+        .unwrap();
+        let ids = sorted_ids(&NativeCollector::new(dir.path()).collect_detailed().unwrap());
+        assert_eq!(ids, ["tests/test_in.py::test_a"]);
     }
 }

@@ -54,6 +54,9 @@ rmp-serde = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# pytest configuration (pyproject.toml)
+toml = { workspace = true }
+
 # Python AST parsing (for native test collection)
 rustpython-parser = "0.4.0"
 rustpython-ast = "0.4.0"
