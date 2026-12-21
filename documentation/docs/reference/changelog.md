@@ -10,6 +10,10 @@ All notable changes to rpytest are documented here.
   IDs pytest could not find are reported on their own with pytest's message,
   the rest of the batch runs, and failed and errored tests are listed in a
   short test summary (#58)
+- Collected test IDs match pytest's: parametrize IDs are no longer truncated or
+  rewritten, non-ASCII values are escaped as pytest escapes them, and files
+  whose IDs depend on runtime values are collected by pytest itself.
+  Discovery follows `testpaths` and the default `norecursedirs` (#57)
 - Runs and collections that take longer than 30 seconds no longer fail with
   "Operation timed out after 30s"; the CLI waits for them, and the request
   socket no longer re-sends a request after a minute (#69)

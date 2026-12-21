@@ -263,23 +263,68 @@ impl RepoContext {
 
         // Collect using native collector
         if self.use_native {
-            let native_tests = self.native_collector.collect()?;
+            let collection = self.native_collector.collect_detailed()?;
+            let mut nodes: Vec<TestNode> = collection
+                .nodes
+                .into_iter()
+                .map(|test| TestNode {
+                    node_id: test.node_id,
+                    file_path: test.file_path,
+                    name: test.name,
+                    class_name: test.class_name,
+                    line_number: test.line_number,
+                    markers: test.markers,
+                    skip: test.skip,
+                    xfail: test.xfail,
+                })
+                .collect();
+
+            // Let pytest name the tests static collection is not sure about.
+            let targets = match &collection.whole_suite_reason {
+                Some(reason) => {
+                    info!("Collecting the whole suite with pytest: {}", reason);
+                    Some(Vec::new())
+                }
+                None if !collection.pytest_files.is_empty() => {
+                    info!(
+                        "Collecting {} files with pytest because their test IDs depend on runtime values",
+                        collection.pytest_files.len()
+                    );
+                    Some(collection.pytest_files)
+                }
+                None => None,
+            };
+            if let Some(targets) = targets {
+                if std::env::var_os("RPYTEST_FAKE_PYTEST").is_some() {
+                    warn!("RPYTEST_FAKE_PYTEST is set: keeping static test IDs");
+                } else {
+                    match crate::pytest_collect::collect(
+                        &self.python_path,
+                        &self.repo_path,
+                        &targets,
+                    ) {
+                        Ok(pytest_nodes) => {
+                            if targets.is_empty() {
+                                nodes = pytest_nodes;
+                            } else {
+                                let files: std::collections::HashSet<&str> =
+                                    targets.iter().map(String::as_str).collect();
+                                nodes.retain(|node| !files.contains(node.file_path.as_str()));
+                                nodes.extend(pytest_nodes);
+                            }
+                        }
+                        Err(e) => warn!(
+                            "pytest collection failed, so test IDs from static collection are used and may not match pytest's: {}",
+                            e
+                        ),
+                    }
+                }
+            }
 
             let mut inventory = self.inventory.lock().unwrap();
-            for test in native_tests {
-                inventory.insert(
-                    test.node_id.clone(),
-                    TestNode {
-                        node_id: test.node_id,
-                        file_path: test.file_path,
-                        name: test.name,
-                        class_name: test.class_name,
-                        line_number: test.line_number,
-                        markers: test.markers,
-                        skip: test.skip,
-                        xfail: test.xfail,
-                    },
-                );
+            inventory.clear();
+            for node in nodes {
+                inventory.insert(node.node_id.clone(), node);
             }
 
             // Save to storage using batch operation (much faster than individual saves)
