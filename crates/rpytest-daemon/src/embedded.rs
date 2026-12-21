@@ -997,7 +997,7 @@ mod tests {
         let node_id = format!("{}::test_passing", test_file.to_string_lossy());
 
         let result = executor.run_test(&node_id);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "{:?}", result.as_ref().err());
         let result = result.unwrap();
         assert!(matches!(result.outcome, TestOutcome::Passed));
     }
@@ -1020,7 +1020,7 @@ mod tests {
         let node_id = format!("{}::test_failing", test_file.to_string_lossy());
 
         let result = executor.run_test(&node_id);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "{:?}", result.as_ref().err());
         let result = result.unwrap();
         assert!(matches!(result.outcome, TestOutcome::Failed));
     }
@@ -1052,7 +1052,7 @@ mod tests {
         ];
 
         let results = executor.run_tests(&node_ids);
-        assert!(results.is_ok());
+        assert!(results.is_ok(), "{:?}", results.as_ref().err());
         let results = results.unwrap();
         assert_eq!(results.len(), 3);
         assert!(matches!(results[0].outcome, TestOutcome::Passed));
@@ -1068,7 +1068,7 @@ mod tests {
 
         let executor = EmbeddedExecutor::new(None).unwrap();
         let results = executor.run_tests(&[]);
-        assert!(results.is_ok());
+        assert!(results.is_ok(), "{:?}", results.as_ref().err());
         assert!(results.unwrap().is_empty());
     }
 
@@ -1094,7 +1094,7 @@ mod tests {
         let node_id = format!("{}::test_skipped", test_file.to_string_lossy());
 
         let result = executor.run_test(&node_id);
-        assert!(result.is_ok());
+        assert!(result.is_ok(), "{:?}", result.as_ref().err());
         let result = result.unwrap();
         assert!(matches!(result.outcome, TestOutcome::Skipped));
     }
