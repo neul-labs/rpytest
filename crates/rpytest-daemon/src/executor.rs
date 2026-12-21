@@ -72,7 +72,10 @@ pub fn create_executor(
             {
                 let _ = python_path; // Silence unused variable warning
                 Err(crate::error::DaemonError::Other(
-                    "Embedded Python execution requires the 'embedded-python' feature".to_string(),
+                    "--execution-mode embedded needs an rpytest-daemon built with the \
+                     'embedded-python' feature (cargo install rpytest-daemon --features \
+                     embedded-python); use --execution-mode subprocess or auto instead"
+                        .to_string(),
                 ))
             }
         }

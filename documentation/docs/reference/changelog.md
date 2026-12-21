@@ -2,6 +2,14 @@
 
 All notable changes to rpytest are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
+  executor is now the opt-in `embedded-python` feature, and builds with it
+  set an rpath to the interpreter's library directory on Linux (#59)
+
 ## [0.1.3] - 2026-12-18
 
 ### Added
