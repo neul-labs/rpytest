@@ -535,13 +535,19 @@ impl RepoContext {
 
         let duration_ms = start_time.elapsed().unwrap_or(Duration::ZERO).as_millis() as u64;
 
+        let problems = results
+            .into_iter()
+            .filter(|r| matches!(r.outcome, TestOutcome::Failed | TestOutcome::Error))
+            .collect();
+
         Ok(RunSummary {
-            total: results.len() + pre_skipped_count,
+            total: passed + failed + skipped + errors,
             passed,
             failed,
             skipped,
             errors,
             duration_ms,
+            problems,
         })
     }
 

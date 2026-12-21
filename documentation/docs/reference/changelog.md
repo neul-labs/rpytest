@@ -9,6 +9,12 @@ All notable changes to rpytest are documented here.
 - A daemon started by the CLI writes its output to `rpytest.log` in the
   runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
   discarding it; connect failures and `--daemon-status` show the path (#62)
+- The CLI's log lines go to stderr, so stdout carries only results; routine
+  INFO lines are shown with `-v`, debug lines with `-vv` (#61)
+- One unknown node ID no longer turns a whole pytest batch into errors: the
+  IDs pytest could not find are reported on their own with pytest's message,
+  the rest of the batch runs, and failed and errored tests are listed in a
+  short test summary (#58)
 - Collected test IDs match pytest's: parametrize IDs are no longer truncated or
   rewritten, non-ASCII values are escaped as pytest escapes them, and files
   whose IDs depend on runtime values are collected by pytest itself.

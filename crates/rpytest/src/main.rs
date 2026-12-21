@@ -43,6 +43,16 @@ fn parse_workers(cli_workers: &Option<String>) -> Option<u32> {
     }
 }
 
+/// Log level for the CLI's own log lines: warnings by default, INFO with -v
+/// and debug with -vv. RUST_LOG can still raise or lower it.
+fn log_directive(verbose: u8) -> &'static str {
+    match verbose {
+        0 => "rpytest=warn",
+        1 => "rpytest=info",
+        _ => "rpytest=debug",
+    }
+}
+
 fn main() -> Result<()> {
     // Parse CLI arguments first to get verbosity
     let cli = Cli::parse();
@@ -62,24 +72,16 @@ fn main() -> Result<()> {
         );
     }
 
-    // Initialize logging based on verbosity
-    let log_level = if cli.verbose >= 2 {
-        "rpytest=debug"
-    } else if cli.verbose >= 1 {
-        "rpytest=info"
-    } else if cli.quiet >= 1 {
-        "rpytest=warn"
-    } else {
-        "rpytest=info"
-    };
-
+    // Initialize logging. Log lines are diagnostics, not results: they go to
+    // stderr so stdout stays parseable, and routine INFO lines only show with -v.
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::from_default_env().add_directive(
-            log_level.parse().unwrap_or_else(|_| {
-                // Fallback to info level if parsing fails (shouldn't happen with static strings)
-                tracing_subscriber::filter::Directive::from(tracing::Level::INFO)
+            log_directive(cli.verbose).parse().unwrap_or_else(|_| {
+                // Fallback to warn level if parsing fails (shouldn't happen with static strings)
+                tracing_subscriber::filter::Directive::from(tracing::Level::WARN)
             }),
         ))
+        .with_writer(std::io::stderr)
         .with_target(false)
         .init();
 
@@ -813,6 +815,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             skipped,
             errors,
             duration_ms,
+            problems,
         } => {
             if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
                 cli::junit::write(
@@ -824,6 +827,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                 )?;
             }
             output.newline();
+            output.short_summary(&problems);
             output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
 
             // Set exit code based on results
@@ -1446,6 +1450,13 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn log_level_follows_verbosity() {
+        assert_eq!(log_directive(0), "rpytest=warn");
+        assert_eq!(log_directive(1), "rpytest=info");
+        assert_eq!(log_directive(3), "rpytest=debug");
+    }
 
     #[test]
     fn test_normalize_path_basic() {
