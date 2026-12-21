@@ -48,6 +48,12 @@ Smaller, well-described PRs are merged faster than large multi-purpose ones.
 - Platform-specific bug reports
 - Real-world usage notes
 
+## Releasing
+
+Maintainers only. Add the release's entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md` (and the docs changelog page), bump the package versions, and merge that to `main`.
+Then tag the merge commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+The release workflow builds the binaries, creates the GitHub Release with that `CHANGELOG.md` section as its notes, and publishes to PyPI, crates.io, npm and Homebrew. It stops before releasing if `CHANGELOG.md` has no section for the tag.
+
 ## Code of conduct
 
 - Be respectful and constructive.
@@ -64,7 +70,7 @@ Open an issue tagged `question` if you're unsure about:
 - Architecture or design decisions
 - Whether a feature is planned
 
-Reaching the maintainer privately: **me@dipankar.name**.
+For security matters, report privately through [Report a vulnerability](https://github.com/neul-labs/rpytest/security/advisories/new). For everything else, open an issue or start a discussion.
 
 ## Roadmap, labels and mentorship
 
