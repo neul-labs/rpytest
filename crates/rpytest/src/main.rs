@@ -804,6 +804,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             workers: parse_workers(&cli.workers),
             maxfail: cli.effective_maxfail(),
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
+            tb: cli.tb.clone(),
         })
         .await?;
 
@@ -816,6 +817,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             errors,
             duration_ms,
             problems,
+            report,
         } => {
             if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
                 cli::junit::write(
@@ -827,6 +829,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                 )?;
             }
             output.newline();
+            output.failure_report(report.as_deref());
             output.short_summary(&problems);
             output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
 
@@ -964,6 +967,7 @@ async fn handle_daemon_status(cli: &Cli) -> Result<()> {
     println!("Status:      {}", state_str);
     println!("Socket:      {}", config.socket_path.display());
     println!("PID file:    {}", config.pid_file.display());
+    println!("Log file:    {}", config.log_file.display());
 
     if let Some(info) = manager.info() {
         println!("PID:         {}", info.pid);
@@ -1001,32 +1005,50 @@ async fn handle_daemon_status(cli: &Cli) -> Result<()> {
 
 async fn handle_daemon_stop(cli: &Cli) -> Result<()> {
     use daemon::{LifecycleConfig, LifecycleManager};
+    use std::time::Duration;
 
     let output = Output::new(cli.verbose, cli.quiet);
     output.header("Stopping Daemon");
 
-    // First try graceful shutdown via IPC
-    let mut daemon_manager = DaemonManager::new();
-    if let Some(storage) = &cli.daemon_storage {
-        daemon_manager.set_storage_path(Some(storage.clone()));
-    }
-    if daemon_manager.is_running().await {
-        output.info("Sending shutdown request...");
-        if let Err(e) = daemon_manager.shutdown_daemon().await {
-            output.warn(&format!("Graceful shutdown failed: {}", e));
-        }
-    }
-
-    // Use lifecycle manager for cleanup
     let config = LifecycleConfig::default();
-    let mut manager = LifecycleManager::new(config);
+    let mut manager = LifecycleManager::from_pid_file(config);
 
-    if manager.is_running() {
-        output.info("Stopping daemon process...");
+    // Ask the daemon to exit. Connect directly: DaemonManager::connect would
+    // start a daemon if none is running.
+    let socket_path = rpytest_ipc::default_socket_path();
+    let mut asked = false;
+    if let Ok(client) = rpytest_ipc::transport::DaemonClient::connect(&socket_path).await {
+        output.info("Sending shutdown request...");
+        match client.send(&Request::Shutdown { context_id: None }).await {
+            Ok(Response::ShutdownAck) => asked = true,
+            Ok(other) => output.warn(&format!("Unexpected reply to shutdown: {:?}", other)),
+            Err(e) => output.warn(&format!("Graceful shutdown failed: {}", e)),
+        }
+        let _ = client.close().await;
+    }
+
+    let Some(pid) = manager.pid() else {
+        if asked {
+            output.info("Daemon stopped");
+        } else {
+            output.info("No daemon is running");
+        }
+        return Ok(());
+    };
+
+    if !manager.wait_for_exit(Duration::from_secs(5)) {
+        output.info(&format!(
+            "Daemon (PID {}) is still running; sending SIGTERM",
+            pid
+        ));
         manager.stop()?;
     }
+    if !manager.wait_for_exit(Duration::from_secs(2)) {
+        output.error(&format!("Daemon (PID {}) is still running", pid));
+        std::process::exit(1);
+    }
 
-    output.info("Daemon stopped");
+    output.info(&format!("Daemon (PID {}) stopped", pid));
     Ok(())
 }
 
@@ -1176,6 +1198,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 workers: parse_workers(&cli.workers),
                 maxfail: cli.effective_maxfail(),
                 junit_dir: None,
+                tb: cli.tb.clone(),
             })
             .await?;
 
@@ -1272,6 +1295,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
+                            tb: cli.tb.clone(),
                         })
                         .await;
 
@@ -1399,6 +1423,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
+                            tb: cli.tb.clone(),
                         })
                         .await;
 

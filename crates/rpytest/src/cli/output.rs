@@ -135,6 +135,18 @@ impl Output {
         }
     }
 
+    /// Print pytest's ERRORS and FAILURES sections as pytest wrote them, in
+    /// the `--tb` style of the run.
+    pub fn failure_report(&self, report: Option<&str>) {
+        let Some(report) = report else { return };
+        if self.verbosity() < -1 {
+            return;
+        }
+        for line in report.lines() {
+            let _ = self.term.write_line(line);
+        }
+    }
+
     /// Print pytest's "short test summary info" for failed and errored
     /// tests: one line each, with the first line of the message, then any
     /// further message lines indented.

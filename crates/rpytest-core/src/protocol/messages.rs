@@ -64,6 +64,9 @@ pub enum Request {
         /// Private directory shared by the local CLI and daemon for per-batch JUnit XML.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         junit_dir: Option<std::path::PathBuf>,
+        /// pytest's `--tb` style; `None` leaves pytest's default or `addopts`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tb: Option<String>,
     },
 
     /// List tests matching filters (without running).
@@ -280,6 +283,9 @@ pub enum Response {
         /// Failed and errored tests, with pytest's message when there is one.
         #[serde(default)]
         problems: Vec<TestResultInfo>,
+        /// pytest's ERRORS and FAILURES sections, in the `--tb` style.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        report: Option<String>,
     },
 
     /// Worker pool status.
@@ -527,6 +533,7 @@ mod tests {
                 workers: Some(4),
                 maxfail: Some(1),
                 junit_dir: None,
+                tb: Some("short".to_string()),
             },
             Request::List {
                 context_id: "ctx-123".to_string(),
@@ -552,8 +559,9 @@ mod tests {
             },
         ];
 
+        // Encoded with field names, as rpytest-ipc sends them.
         for req in requests {
-            let encoded = rmp_serde::to_vec(&req).unwrap();
+            let encoded = rmp_serde::to_vec_named(&req).unwrap();
             let decoded: Request = rmp_serde::from_slice(&encoded).unwrap();
             assert_eq!(req, decoded);
         }
@@ -601,6 +609,7 @@ mod tests {
                     duration_ms: 3,
                     message: Some("assert 0".to_string()),
                 }],
+                report: Some("___ test_bad ___\nassert 0".to_string()),
             },
             Response::ShutdownAck,
             Response::Pong,
@@ -628,7 +637,7 @@ mod tests {
         ];
 
         for resp in responses {
-            let encoded = rmp_serde::to_vec(&resp).unwrap();
+            let encoded = rmp_serde::to_vec_named(&resp).unwrap();
             let decoded: Response = rmp_serde::from_slice(&encoded).unwrap();
             assert_eq!(resp, decoded);
         }

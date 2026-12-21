@@ -98,7 +98,14 @@ rpytest --verify-dropin
 The first run spawns a background daemon. Every subsequent run is a fast RPC call—no interpreter startup, no re-importing your test modules.
 
 ### Full pytest Compatibility
-- All pytest CLI flags work identically
+- The common pytest flags work as in pytest: test paths and node IDs, `-k`, `-m`,
+  `-x`, `--maxfail`, `-v`/`-q`, `--tb`, `--collect-only` and `--junitxml`
+- Some flags are accepted but not acted on yet, and rpytest warns when you pass
+  one: `--lf`, `--ff`, `--nf`, `--showlocals`, `-r`, `--ignore`, `--ignore-glob`,
+  `--override-ini`, `-p`, `--durations`, `--durations-min`, `--capture`, `--pdb`,
+  `--trace`, `--reruns`, `--reruns-delay`, `--only-rerun-flaky`, `--flaky-report`,
+  `--shard`, `--total-shards`, `--shard-strategy`, `--reuse-fixtures`,
+  `--fixture-max-age` and arguments after `--`
 - Your plugins, fixtures, and conftest.py files run unchanged
 - `pytest.ini`, `pyproject.toml`, and `tox.ini` configs are respected
 - Exit codes and JUnit XML match pytest exactly
