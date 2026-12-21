@@ -8,6 +8,10 @@ All notable changes to rpytest are documented here.
 
 - The CLI's log lines go to stderr, so stdout carries only results; routine
   INFO lines are shown with `-v`, debug lines with `-vv` (#61)
+- Collected test IDs match pytest's: parametrize IDs are no longer truncated or
+  rewritten, non-ASCII values are escaped as pytest escapes them, and files
+  whose IDs depend on runtime values are collected by pytest itself.
+  Discovery follows `testpaths` and the default `norecursedirs` (#57)
 - Runs and collections that take longer than 30 seconds no longer fail with
   "Operation timed out after 30s"; the CLI waits for them, and the request
   socket no longer re-sends a request after a minute (#69)

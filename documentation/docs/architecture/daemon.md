@@ -216,43 +216,35 @@ class Worker:
 
 ### Native Collector (Fast Path)
 
-AST-based collection without imports:
+`crates/rpytest-daemon/src/collector.rs` parses test files with a Rust Python
+parser, without importing them. It follows pytest's defaults: it starts at
+`testpaths` (or the rootdir), skips the default `norecursedirs` and
+virtualenvs, matches `test_*.py` and `*_test.py`, collects `test*` functions
+and methods of `Test*` classes, and expands `@pytest.mark.parametrize`.
 
-```python
-class NativeCollector:
-    def collect(self, path: Path) -> List[TestItem]:
-        tree = ast.parse(path.read_text())
-        tests = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.FunctionDef):
-                if node.name.startswith("test_"):
-                    tests.append(self._make_item(node))
-            elif isinstance(node, ast.ClassDef):
-                if node.name.startswith("Test"):
-                    tests.extend(self._collect_class(node))
-        return tests
-```
-
-**Advantages**:
-- 10-100x faster than import-based
-- No side effects
-- Parallel collection
-
-**Limitations**:
-- Can't detect dynamically generated tests
-- Limited marker information
+Test IDs are passed back to pytest to run the tests, so they must be exactly
+pytest's. Static collection only names a file's tests itself when the IDs are
+certain from the source: literal strings, bytes, numbers, booleans and `None`
+(escaped as pytest escapes them), literal containers (`<argname><index>`),
+`ids=` lists and `pytest.param(id=...)`.
 
 ### Pytest Collector (Fallback)
 
-Full pytest collection for complex cases:
+Everything else is collected by pytest itself (`pytest --collect-only` with a
+small plugin that records each item's node ID, line and markers):
 
-```python
-class PytestCollector:
-    def collect(self, paths: List[Path]) -> List[TestItem]:
-        # Uses pytest's collection machinery
-        # Handles all edge cases
-        # Slower but complete
-```
+- per file, when a file uses non-literal `parametrize` arguments, callable
+  `ids`, duplicate IDs, class-level or module-level `parametrize`,
+  parametrized fixtures (in the file or a conftest above it),
+  `pytest_generate_tests`, class inheritance or `unittest.TestCase`,
+  imported or assigned tests, or does not parse;
+- for the whole suite, when the configuration changes discovery or naming:
+  `python_files`, `python_classes`, `python_functions`, `norecursedirs`,
+  selection options in `addopts` (`-m`, `-k`, `-p`, `--ignore`,
+  `--doctest-modules`, paths, ...), or conftest collection hooks and
+  `collect_ignore`.
+
+If pytest cannot be run, the static IDs are used and a warning is logged.
 
 ## Scheduling
 

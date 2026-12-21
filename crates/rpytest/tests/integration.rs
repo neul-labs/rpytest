@@ -220,3 +220,80 @@ fn logs_stay_off_stdout() {
     assert!(!stdout.contains("INFO"), "{}", stdout);
     assert!(!stdout.contains("Connect"), "{}", stdout);
 }
+
+/// Node IDs printed by a command, one per line, sorted.
+fn node_ids(stdout: &[u8]) -> Vec<String> {
+    let mut ids: Vec<String> = String::from_utf8_lossy(stdout)
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.contains("::"))
+        .map(str::to_string)
+        .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+#[ignore = "Requires pytest and the compiled rpytest-daemon"]
+fn collected_ids_match_pytest() {
+    let temp = TempDir::new().unwrap();
+    fs::write(
+        temp.path().join("test_static.py"),
+        r#"
+import pytest
+
+@pytest.mark.parametrize("s", ["a" * 3, "a string longer than thirty characters!", "héllo", "a[b]/c::d"])
+def test_strings(s):
+    pass
+
+@pytest.mark.parametrize("x", [1, 2], ids=["one", "two"])
+@pytest.mark.parametrize("v", [[1], {"a": 1}, pytest.param(3, id="three")])
+def test_ids(x, v):
+    pass
+"#,
+    )
+    .unwrap();
+    fs::write(
+        temp.path().join("test_dynamic.py"),
+        r#"
+import pytest
+
+VALUES = [object(), "x" * 40]
+
+@pytest.mark.parametrize("v", VALUES)
+def test_names(v):
+    pass
+
+@pytest.mark.parametrize("v", [1, 1, len])
+def test_duplicates(v):
+    pass
+"#,
+    )
+    .unwrap();
+
+    let python = which::which("python3")
+        .or_else(|_| which::which("python"))
+        .unwrap();
+    let pytest = std::process::Command::new(python)
+        .current_dir(temp.path())
+        .args([
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ])
+        .output()
+        .unwrap();
+    let expected = node_ids(&pytest.stdout);
+    assert_eq!(expected.len(), 15, "{:?}", expected);
+
+    let output = Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .arg("--collect-only")
+        .output()
+        .unwrap();
+    assert_eq!(node_ids(&output.stdout), expected);
+}
