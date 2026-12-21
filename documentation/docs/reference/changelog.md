@@ -9,6 +9,12 @@ All notable changes to rpytest are documented here.
 - `--daemon-stop` stops the daemon: the daemon exits on a shutdown request,
   and the CLI waits for the process (sending SIGTERM if needed) before saying
   it stopped (#63)
+- The CLI's log lines go to stderr, so stdout carries only results; routine
+  INFO lines are shown with `-v`, debug lines with `-vv` (#61)
+- One unknown node ID no longer turns a whole pytest batch into errors: the
+  IDs pytest could not find are reported on their own with pytest's message,
+  the rest of the batch runs, and failed and errored tests are listed in a
+  short test summary (#58)
 - Collected test IDs match pytest's: parametrize IDs are no longer truncated or
   rewritten, non-ASCII values are escaped as pytest escapes them, and files
   whose IDs depend on runtime values are collected by pytest itself.

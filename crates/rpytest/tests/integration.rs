@@ -239,6 +239,23 @@ fn daemon_stop_ends_the_daemon() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("No daemon is running"));
 }
 
+/// Log lines must not reach stdout, where results and JSON are written.
+#[test]
+#[ignore = "Requires the compiled rpytest-daemon"]
+fn logs_stay_off_stdout() {
+    let temp = create_test_project();
+    let output = Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .args(["--collect-only", "-v"])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("test_pass"), "{}", stdout);
+    assert!(!stdout.contains("INFO"), "{}", stdout);
+    assert!(!stdout.contains("Connect"), "{}", stdout);
+}
+
 /// Node IDs printed by a command, one per line, sorted.
 fn node_ids(stdout: &[u8]) -> Vec<String> {
     let mut ids: Vec<String> = String::from_utf8_lossy(stdout)

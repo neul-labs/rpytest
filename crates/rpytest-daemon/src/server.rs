@@ -408,6 +408,16 @@ impl DaemonServer {
                             skipped: summary.skipped,
                             errors: summary.errors,
                             duration_ms: summary.duration_ms,
+                            problems: summary
+                                .problems
+                                .into_iter()
+                                .map(|r| rpytest_core::protocol::TestResultInfo {
+                                    node_id: r.node_id,
+                                    outcome: r.outcome.into(),
+                                    duration_ms: r.duration_ms,
+                                    message: r.message,
+                                })
+                                .collect(),
                         },
                         Err(e) => Response::Error {
                             code: ErrorCode::InternalError,
