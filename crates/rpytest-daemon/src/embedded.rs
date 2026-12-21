@@ -95,6 +95,12 @@ static CACHED_PLUGIN_CLASS: OnceLock<Py<PyAny>> = OnceLock::new();
 /// Track if this is the first test run (skip cleanup on first run)
 static FIRST_RUN: AtomicBool = AtomicBool::new(true);
 
+/// Held for the whole of each `pytest.main()` call. Two Rust threads that
+/// both hold the GIL still take turns at bytecode boundaries, so concurrent
+/// runs in the one interpreter interleave and break each other's output
+/// capture ("I/O operation on closed file").
+static RUN_LOCK: Mutex<()> = Mutex::new(());
+
 /// Python plugin code for collecting test results.
 /// This plugin hooks into pytest's reporting system to stream results to Rust.
 /// OPTIMIZED: Batches results locally and sends them all at once in pytest_sessionfinish
@@ -550,6 +556,8 @@ impl EmbeddedExecutor {
             ));
         }
 
+        // Taken before the GIL, so a waiting thread does not hold the GIL.
+        let _run = RUN_LOCK.lock();
         Python::with_gil(|py| {
             // Cleanup from previous runs
             let test_paths: Vec<&str> = node_ids
