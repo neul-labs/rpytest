@@ -6,6 +6,9 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- Files that skip themselves at module level (`pytest.importorskip`,
+  `allow_module_level=True`) and parameter values over 100 characters are
+  collected by pytest, so their IDs match pytest's (#75)
 - One unknown node ID no longer turns a whole pytest batch into errors: the
   IDs pytest could not find are reported on their own with pytest's message,
   the rest of the batch runs, and failed and errored tests are listed in a
