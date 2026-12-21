@@ -6,6 +6,12 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- A daemon started by the CLI writes its output to `rpytest.log` in the
+  runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
+  discarding it; connect failures and `--daemon-status` show the path (#62)
+- `--daemon-stop` stops the daemon: the daemon exits on a shutdown request,
+  and the CLI waits for the process (sending SIGTERM if needed) before saying
+  it stopped (#63)
 - `--tb` is passed to pytest instead of being ignored, and the CLI prints
   pytest's ERRORS and FAILURES sections in that style. Without `--tb`,
   pytest's default or the project's `addopts` applies. The README lists the
