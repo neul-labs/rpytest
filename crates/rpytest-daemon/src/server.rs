@@ -45,6 +45,22 @@ pub struct DaemonServer {
     config: DaemonConfig,
 }
 
+/// Whether a framed request asks the daemon itself to stop
+/// (`Shutdown` without a context ID).
+fn is_daemon_shutdown(message: &[u8]) -> bool {
+    if message.len() < 4 {
+        return false;
+    }
+    let len = u32::from_le_bytes([message[0], message[1], message[2], message[3]]) as usize;
+    let Some(payload) = message.get(4..4 + len) else {
+        return false;
+    };
+    matches!(
+        rmp_serde::from_slice::<Request>(payload),
+        Ok(Request::Shutdown { context_id: None })
+    )
+}
+
 impl DaemonServer {
     /// Create a new daemon server.
     pub fn new(socket_path: PathBuf, storage_path: PathBuf) -> Result<Self> {
@@ -86,6 +102,10 @@ impl DaemonServer {
         let running_clone = running.clone();
         let running_for_ctrlc = running.clone();
 
+        // Set when a client asks the daemon itself to stop.
+        let shutdown_requested = Arc::new(AtomicBool::new(false));
+        let shutdown_for_runtime = shutdown_requested.clone();
+
         let storage = self.storage.clone();
         let runtime_contexts = Arc::clone(&self.contexts);
         let (request_tx, mut request_rx) = mpsc::unbounded_channel::<RequestJob>();
@@ -97,6 +117,10 @@ impl DaemonServer {
         thread::spawn(move || {
             runtime.block_on(async move {
                 while let Some(job) = request_rx.recv().await {
+                    if is_daemon_shutdown(&job.message) {
+                        // Set before replying, so the socket loop sees it after sending.
+                        shutdown_for_runtime.store(true, Ordering::SeqCst);
+                    }
                     let response_bytes =
                         match Self::process_message(job.message, &storage, &runtime_contexts).await
                         {
@@ -148,6 +172,11 @@ impl DaemonServer {
                                     socket.send(Message::from(response_buf.as_slice()))
                                 {
                                     error!("Failed to send response: {}", e);
+                                    break;
+                                }
+                                if shutdown_requested.load(Ordering::SeqCst) {
+                                    info!("Shutdown requested by a client");
+                                    socket_running.store(false, Ordering::SeqCst);
                                     break;
                                 }
                             }
@@ -646,5 +675,18 @@ mod tests {
         });
 
         std::env::remove_var("RPYTEST_FAKE_PYTEST");
+    }
+
+    #[test]
+    fn only_a_context_free_shutdown_stops_the_daemon() {
+        let frame = |request: &Request| rpytest_ipc::framing::encode(request).unwrap();
+        assert!(is_daemon_shutdown(&frame(&Request::Shutdown {
+            context_id: None
+        })));
+        assert!(!is_daemon_shutdown(&frame(&Request::Shutdown {
+            context_id: Some("ctx".to_string())
+        })));
+        assert!(!is_daemon_shutdown(&frame(&Request::Ping)));
+        assert!(!is_daemon_shutdown(&[1, 2]));
     }
 }
