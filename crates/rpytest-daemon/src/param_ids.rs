@@ -114,9 +114,18 @@ fn is_escape_stable(id: &str) -> bool {
 
 /// What pytest's `_idval` would produce for a value, if certain.
 /// `argname` and `idx` are used for values pytest names `<argname><idx>`.
+/// Longest str or bytes value whose ID is the escaped value in every pytest
+/// version.
+const LONG_STR_LIMIT: usize = 100;
+
 fn idval(expr: &ast::Expr, argname: &str, idx: usize) -> Option<String> {
     match expr {
         ast::Expr::Constant(constant) => match &constant.value {
+            // Newer pytest (9.2 here) replaces values over 100 characters with
+            // `<argname><idx>` by default (`parametrize_long_str_id_strategy`);
+            // older versions keep them, so such IDs are left to pytest.
+            ast::Constant::Str(s) if s.chars().count() > LONG_STR_LIMIT => None,
+            ast::Constant::Bytes(b) if b.len() > LONG_STR_LIMIT => None,
             ast::Constant::Str(s) => Some(ascii_escaped_str(s)),
             ast::Constant::Bytes(b) => Some(ascii_escaped_bytes(b)),
             ast::Constant::Int(n) => Some(n.to_string()),

@@ -270,7 +270,7 @@ impl NativeCollector {
             }
         };
         let tainted = tainted_dirs.iter().any(|dir| path.starts_with(dir));
-        let certain = !tainted && audit_module(&stmts);
+        let certain = !tainted && audit_module(&stmts) && !may_skip_module(&stmts, &content);
         let tests = self
             .extract_tests_from_ast(&stmts, path, &content)
             .unwrap_or_default();
@@ -2430,6 +2430,30 @@ pub(crate) fn audit_module(stmts: &[ast::Stmt]) -> bool {
     true
 }
 
+/// Whether module-level code may skip the whole module, as
+/// `pytest.importorskip(...)` or `pytest.skip(..., allow_module_level=True)`
+/// do. pytest then collects no tests from the file, so it is left to pytest.
+fn may_skip_module(stmts: &[ast::Stmt], source: &str) -> bool {
+    stmts.iter().any(|stmt| {
+        let range = match stmt {
+            // Calls inside test bodies skip one test, not the module.
+            ast::Stmt::FunctionDef(_) | ast::Stmt::AsyncFunctionDef(_) => return false,
+            ast::Stmt::ClassDef(_) => return false,
+            ast::Stmt::Expr(e) => e.range,
+            ast::Stmt::Assign(a) => a.range,
+            ast::Stmt::AnnAssign(a) => a.range,
+            ast::Stmt::If(i) => i.range,
+            ast::Stmt::Try(t) => t.range,
+            ast::Stmt::With(w) => w.range,
+            _ => return false,
+        };
+        let text = source
+            .get(range.start().to_usize()..range.end().to_usize())
+            .unwrap_or("");
+        text.contains("importorskip") || text.contains("allow_module_level")
+    })
+}
+
 /// Check if a file is a Python test file.
 pub fn is_test_file(path: &Path) -> bool {
     if let Some(ext) = path.extension() {
@@ -3051,11 +3075,24 @@ def testnounderscore():
             ("test_class_param.py", "import pytest\n@pytest.mark.parametrize('x', [1])\nclass TestA:\n    def test_a(self, x): pass\n"),
             ("test_static.py", "class TestA:\n    @staticmethod\n    def test_a(): pass\n"),
             ("test_syntax.py", "def test_a(:\n"),
+            ("test_importorskip.py", "import pytest\nlxml = pytest.importorskip('lxml')\ndef test_a(): pass\n"),
+            ("test_module_skip.py", "import sys, pytest\nif sys.platform == 'x':\n    pytest.skip('no', allow_module_level=True)\ndef test_a(): pass\n"),
+            ("test_long_str.py", &format!("import pytest\n@pytest.mark.parametrize('s', ['{}'])\ndef test_a(s): pass\n", "x".repeat(101))),
         ];
         for (name, source) in cases {
             fs::write(dir.path().join(name), source).unwrap();
         }
         fs::write(dir.path().join("test_plain.py"), "def test_a(): pass\n").unwrap();
+        // A skip inside a test body skips one test, and 100 characters still
+        // give the value as the ID.
+        fs::write(
+            dir.path().join("test_skip_in_body.py"),
+            format!(
+                "import pytest\n@pytest.mark.parametrize('s', ['{}'])\ndef test_a(s):\n    pytest.importorskip('lxml')\n",
+                "x".repeat(100)
+            ),
+        )
+        .unwrap();
 
         let collection = NativeCollector::new(dir.path()).collect_detailed().unwrap();
         let mut expected: Vec<&str> = cases.iter().map(|(name, _)| *name).collect();
@@ -3065,6 +3102,8 @@ def testnounderscore():
             .nodes
             .iter()
             .any(|t| t.node_id == "test_plain.py::test_a"));
+        let long_id = format!("test_skip_in_body.py::test_a[{}]", "x".repeat(100));
+        assert!(collection.nodes.iter().any(|t| t.node_id == long_id));
     }
 
     #[test]

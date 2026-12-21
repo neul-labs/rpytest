@@ -16,6 +16,9 @@ All notable changes to rpytest are documented here.
   pytest's ERRORS and FAILURES sections in that style. Without `--tb`,
   pytest's default or the project's `addopts` applies. The README lists the
   flags that are accepted but not yet acted on (#64)
+- Files that skip themselves at module level (`pytest.importorskip`,
+  `allow_module_level=True`) and parameter values over 100 characters are
+  collected by pytest, so their IDs match pytest's (#75)
 - Embedded-python runs no longer interleave when two start at once, which
   broke output capture with "I/O operation on closed file" (#77)
 - The CLI's log lines go to stderr, so stdout carries only results; routine
