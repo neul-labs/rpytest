@@ -868,7 +868,7 @@ async fn handle_daemon_mode(cli: &Cli) -> Result<()> {
     output.info(&format!("Idle timeout: {}s", cli.daemon_idle_timeout));
 
     // Find the rpytest-daemon binary
-    let daemon_bin = find_daemon_binary()?;
+    let daemon_bin = daemon::find_daemon_binary()?;
     debug!("Using daemon binary: {}", daemon_bin.display());
 
     // Build args
@@ -911,38 +911,6 @@ async fn handle_daemon_mode(cli: &Cli) -> Result<()> {
     }
 
     Ok(())
-}
-
-/// Find the rpytest-daemon binary.
-fn find_daemon_binary() -> Result<std::path::PathBuf> {
-    use std::path::Path;
-
-    // First, try to find it relative to the current executable
-    if let Ok(current_exe) = std::env::current_exe() {
-        let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
-
-        // Check for rpytest-daemon in the same directory
-        let daemon_path = current_dir.join("rpytest-daemon");
-        if daemon_path.exists() {
-            return Ok(daemon_path);
-        }
-    }
-
-    // Try common locations
-    let candidates = [
-        std::path::PathBuf::from("target/debug/rpytest-daemon"),
-        std::path::PathBuf::from("target/release/rpytest-daemon"),
-        std::path::PathBuf::from("/usr/local/bin/rpytest-daemon"),
-        std::path::PathBuf::from("/usr/bin/rpytest-daemon"),
-    ];
-
-    for candidate in candidates {
-        if candidate.exists() {
-            return Ok(candidate);
-        }
-    }
-
-    anyhow::bail!("Could not find rpytest-daemon binary. Please ensure it is built and in PATH.")
 }
 
 async fn handle_daemon_status(cli: &Cli) -> Result<()> {

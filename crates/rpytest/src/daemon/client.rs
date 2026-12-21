@@ -207,61 +207,20 @@ impl DaemonManager {
 
     /// Find the rpytest-daemon binary.
     fn find_daemon_binary(&self) -> Result<PathBuf> {
-        // First, try to find it relative to the rpytest binary
-        if let Ok(current_exe) = std::env::current_exe() {
-            let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
-
-            // Check for rpytest-daemon in the same directory
-            let daemon_path = current_dir.join("rpytest-daemon");
-            if daemon_path.exists() {
-                return Ok(daemon_path);
-            }
-
-            // Also check in target/debug or target/release directories
-            let debug_daemon = current_dir.join("rpytest-daemon");
-            if debug_daemon.exists() {
-                return Ok(debug_daemon);
-            }
+        if let Ok(path) = super::lifecycle::find_daemon_binary() {
+            return Ok(path);
         }
 
-        // Try using cargo to find the binary (for development)
+        // In a source checkout, build the daemon and look again.
         let output = Command::new("cargo")
             .args(["build", "-p", "rpytest-daemon", "--bin", "rpytest-daemon"])
             .output();
-
         match output {
-            Ok(o) if o.status.success() => {
-                // Try to find the binary in the target directory
-                if let Ok(current_exe) = std::env::current_exe() {
-                    let current_dir = current_exe.parent().unwrap_or_else(|| Path::new("."));
-                    let daemon_path = current_dir.join("rpytest-daemon");
-                    if daemon_path.exists() {
-                        return Ok(daemon_path);
-                    }
-                }
-            }
-            _ => {
-                debug!("Failed to build daemon with cargo, continuing with other methods");
-            }
+            Ok(o) if o.status.success() => {}
+            _ => debug!("Failed to build daemon with cargo, continuing with other methods"),
         }
 
-        // Fallback: try common locations
-        let candidates = [
-            PathBuf::from("target/debug/rpytest-daemon"),
-            PathBuf::from("target/release/rpytest-daemon"),
-            PathBuf::from("/usr/local/bin/rpytest-daemon"),
-            PathBuf::from("/usr/bin/rpytest-daemon"),
-        ];
-
-        for candidate in candidates {
-            if candidate.exists() {
-                return Ok(candidate);
-            }
-        }
-
-        anyhow::bail!(
-            "Could not find rpytest-daemon binary. Please ensure it is built and in PATH."
-        )
+        super::lifecycle::find_daemon_binary()
     }
 
     /// Disconnect from the daemon (doesn't stop the daemon).

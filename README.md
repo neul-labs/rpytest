@@ -51,7 +51,10 @@ cargo install --path crates/rpytest-daemon
 ```
 
 > **Note:** rpytest requires the `rpytest-daemon` binary to function. Both packages
-> must be installed when using `cargo install`.
+> must be installed when using `cargo install`. Release archives, Homebrew, pip and
+> npm include the daemon from the release after 0.1.3; with 0.1.3 or earlier, also
+> run `cargo install rpytest-daemon`. rpytest looks for the daemon next to its own
+> binary first, then on `PATH`.
 
 The daemon runs pytest in subprocesses and does not need `libpython`, so the
 default build works with any Python 3 that has pytest installed. The optional

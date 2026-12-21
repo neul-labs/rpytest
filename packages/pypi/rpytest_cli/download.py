@@ -4,6 +4,7 @@ import hashlib
 import os
 import platform
 import sys
+import shutil
 import tarfile
 import tempfile
 import urllib.request
@@ -80,20 +81,33 @@ def download_binary(target: str | None = None, output_dir: Path | None = None) -
             tmp_path = tmp.name
             urllib.request.urlretrieve(url, tmp_path)
 
-        # Extract binary
+        # Extract the CLI and the daemon. The CLI starts the daemon from the
+        # file next to it with the same target suffix.
+        binary_path = output_dir / f"rpytest-{target}"
+        wanted = {
+            "rpytest": binary_path,
+            "rpytest-daemon": output_dir / f"rpytest-daemon-{target}",
+        }
+        found = set()
         with tarfile.open(tmp_path, "r:gz") as tar:
-            # Find the binary in the archive
             for member in tar.getmembers():
-                if member.name.endswith("rpytest") or member.name == "rpytest":
-                    # Extract to output directory
-                    member.name = f"rpytest-{target}"
-                    tar.extract(member, output_dir)
-                    binary_path = output_dir / f"rpytest-{target}"
-                    os.chmod(binary_path, 0o755)
-                    print(f"Installed: {binary_path}")
-                    return binary_path
+                name = Path(member.name).name
+                if not member.isfile() or name not in wanted:
+                    continue
+                source = tar.extractfile(member)
+                if source is None:
+                    continue
+                dest = wanted[name]
+                with source, open(dest, "wb") as out:
+                    shutil.copyfileobj(source, out)
+                os.chmod(dest, 0o755)
+                print(f"Installed: {dest}")
+                found.add(name)
 
-        raise RuntimeError("Binary not found in archive")
+        missing = sorted(set(wanted) - found)
+        if missing:
+            raise RuntimeError(f"Not found in archive: {', '.join(missing)}")
+        return binary_path
 
     except urllib.error.HTTPError as e:
         if e.code == 404:
