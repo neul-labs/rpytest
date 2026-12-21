@@ -24,7 +24,7 @@ PATH="$PWD/target/debug:$PATH" cargo test --package rpytest -- --ignored
 
 Python wrapper package tests: `cd packages/pypi && python -m pytest -v`.
 
-CI tests on stable and on Rust 1.75 (the `rust-version` in `Cargo.toml`), so avoid language features newer than 1.75. The `rpytest-daemon` crate builds with the `embedded-python` feature (pyo3) by default, which needs Python 3 development headers.
+CI tests on stable and on Rust 1.75 (the `rust-version` in `Cargo.toml`), so avoid language features newer than 1.75. The `rpytest-daemon` crate's `embedded-python` feature (pyo3) is opt-in; it needs the Python 3 development library, and `cargo clippy --all-features` turns it on.
 
 ## Layout
 
