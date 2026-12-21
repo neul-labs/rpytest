@@ -135,6 +135,24 @@ impl Output {
         }
     }
 
+    /// Print pytest's "short test summary info" for failed and errored
+    /// tests: one line each, with the first line of the message, then any
+    /// further message lines indented.
+    pub fn short_summary(&self, problems: &[rpytest_core::protocol::TestResultInfo]) {
+        if problems.is_empty() || self.verbosity() < -1 {
+            return;
+        }
+        let _ = self.term.write_line(&format!(
+            "{} {} {}",
+            style("===").cyan().bold(),
+            "short test summary info",
+            style("===").cyan().bold()
+        ));
+        for line in short_summary_lines(problems) {
+            let _ = self.term.write_line(&line);
+        }
+    }
+
     /// Print summary statistics.
     pub fn summary(
         &self,
@@ -183,9 +201,59 @@ impl Output {
     }
 }
 
+/// Lines of the short test summary, without styling.
+fn short_summary_lines(problems: &[rpytest_core::protocol::TestResultInfo]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for problem in problems {
+        let label = problem.outcome.to_uppercase();
+        let mut message_lines = problem
+            .message
+            .as_deref()
+            .unwrap_or("")
+            .lines()
+            .filter(|line| !line.trim().is_empty());
+        match message_lines.next() {
+            Some(first) => lines.push(format!("{} {} - {}", label, problem.node_id, first)),
+            None => lines.push(format!("{} {}", label, problem.node_id)),
+        }
+        lines.extend(message_lines.map(|line| format!("    {}", line)));
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_summary_names_each_problem_with_its_message() {
+        use rpytest_core::protocol::TestResultInfo;
+        let problems = vec![
+            TestResultInfo {
+                node_id: "t.py::test_a".into(),
+                outcome: "failed".into(),
+                duration_ms: 0,
+                message: None,
+            },
+            TestResultInfo {
+                node_id: "t.py::test_b[x]".into(),
+                outcome: "error".into(),
+                duration_ms: 0,
+                message: Some(
+                    "pytest could not find this test: ERROR: not found: t.py::test_b\n(no match)"
+                        .into(),
+                ),
+            },
+        ];
+        assert_eq!(
+            short_summary_lines(&problems),
+            [
+                "FAILED t.py::test_a",
+                "ERROR t.py::test_b[x] - pytest could not find this test: ERROR: not found: t.py::test_b",
+                "    (no match)",
+            ]
+        );
+    }
 
     #[test]
     fn test_verbosity_normal() {
