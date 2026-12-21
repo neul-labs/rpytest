@@ -6,6 +6,10 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- `--tb` is passed to pytest instead of being ignored, and the CLI prints
+  pytest's ERRORS and FAILURES sections in that style. Without `--tb`,
+  pytest's default or the project's `addopts` applies. The README lists the
+  flags that are accepted but not yet acted on (#64)
 - One unknown node ID no longer turns a whole pytest batch into errors: the
   IDs pytest could not find are reported on their own with pytest's message,
   the rest of the batch runs, and failed and errored tests are listed in a

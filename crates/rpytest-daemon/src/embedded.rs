@@ -586,7 +586,6 @@ impl EmbeddedExecutor {
 
             // Add verbose output
             args.push("-v".to_string());
-            args.push("--tb=short".to_string());
             args.push("--no-header".to_string());
 
             // Disable cache provider to avoid state pollution
