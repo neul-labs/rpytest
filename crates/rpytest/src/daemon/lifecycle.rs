@@ -204,6 +204,40 @@ impl LifecycleManager {
         }
     }
 
+    /// Create a manager for a daemon started by another process, using the
+    /// PID file. The daemon counts as running if that process is alive.
+    pub fn from_pid_file(config: LifecycleConfig) -> Self {
+        let mut manager = Self::new(config);
+        if let Some(pid) = manager.read_pid() {
+            if is_process_alive(pid) {
+                manager.tracked_pid = Some(pid);
+                manager.current_state = DaemonState::Running;
+            }
+        }
+        manager
+    }
+
+    /// PID of the tracked daemon, if any.
+    pub fn pid(&self) -> Option<u32> {
+        self.tracked_pid
+    }
+
+    /// Wait up to `timeout` for the tracked daemon to exit.
+    /// Returns true if it is no longer running.
+    pub fn wait_for_exit(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.tracked_pid {
+                Some(pid) if is_process_alive(pid) => {}
+                _ => return true,
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// Create with default configuration.
     pub fn with_defaults() -> Self {
         Self::new(LifecycleConfig::default())
@@ -748,6 +782,36 @@ pub struct CleanupResult {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_a_daemon_found_through_its_pid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // An orphaned process, like a daemon started by an earlier CLI run.
+        let output = Command::new("sh")
+            .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+            .output()
+            .unwrap();
+        let pid: u32 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap();
+        let config = LifecycleConfig {
+            socket_path: dir.path().join("rpytest.sock"),
+            pid_file: dir.path().join("rpytest.pid"),
+            log_file: dir.path().join("rpytest.log"),
+            ..LifecycleConfig::default()
+        };
+        fs::write(&config.pid_file, pid.to_string()).unwrap();
+
+        let mut manager = LifecycleManager::from_pid_file(config.clone());
+        assert!(manager.is_running());
+        assert_eq!(manager.pid(), Some(pid));
+        manager.stop().unwrap();
+        assert!(manager.wait_for_exit(Duration::from_secs(5)));
+        assert!(!is_process_alive(pid));
+        assert!(!LifecycleManager::from_pid_file(config).is_running());
+    }
 
     #[test]
     fn test_lifecycle_config_default() {

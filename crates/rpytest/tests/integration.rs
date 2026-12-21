@@ -203,3 +203,38 @@ fn junit_matches_pytest() {
         .unwrap();
     assert!(status.success());
 }
+
+/// `--daemon-stop` must end the daemon process, not only report that it did.
+#[test]
+#[cfg(unix)]
+#[ignore = "Requires the compiled rpytest-daemon"]
+fn daemon_stop_ends_the_daemon() {
+    // A runtime directory of its own, so other tests' daemon is untouched.
+    let runtime = TempDir::new().unwrap();
+    let project = create_test_project();
+    let rpytest = |args: &[&str]| {
+        Command::cargo_bin("rpytest")
+            .unwrap()
+            .current_dir(project.path())
+            .env("XDG_RUNTIME_DIR", runtime.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    rpytest(&["--collect-only"]);
+    let pid: i32 = fs::read_to_string(runtime.path().join("rpytest.pid"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    let alive = |pid: i32| unsafe { libc::kill(pid, 0) == 0 };
+    assert!(alive(pid));
+
+    let output = rpytest(&["--daemon-stop"]);
+    assert!(output.status.success(), "{:?}", output);
+    assert!(!alive(pid), "daemon {} is still running", pid);
+
+    let output = rpytest(&["--daemon-stop"]);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("No daemon is running"));
+}

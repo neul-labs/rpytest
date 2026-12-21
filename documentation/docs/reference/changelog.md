@@ -6,6 +6,9 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- `--daemon-stop` stops the daemon: the daemon exits on a shutdown request,
+  and the CLI waits for the process (sending SIGTERM if needed) before saying
+  it stopped (#63)
 - Runs and collections that take longer than 30 seconds no longer fail with
   "Operation timed out after 30s"; the CLI waits for them, and the request
   socket no longer re-sends a request after a minute (#69)
