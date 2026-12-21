@@ -813,6 +813,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             skipped,
             errors,
             duration_ms,
+            problems,
         } => {
             if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
                 cli::junit::write(
@@ -824,6 +825,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                 )?;
             }
             output.newline();
+            output.short_summary(&problems);
             output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
 
             // Set exit code based on results
