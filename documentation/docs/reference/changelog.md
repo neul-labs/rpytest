@@ -6,6 +6,9 @@ All notable changes to rpytest are documented here.
 
 ### Fixed
 
+- A daemon started by the CLI writes its output to `rpytest.log` in the
+  runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
+  discarding it; connect failures and `--daemon-status` show the path (#62)
 - Embedded-python runs no longer interleave when two start at once, which
   broke output capture with "I/O operation on closed file" (#77)
 - The CLI's log lines go to stderr, so stdout carries only results; routine
