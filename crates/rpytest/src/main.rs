@@ -964,6 +964,7 @@ async fn handle_daemon_status(cli: &Cli) -> Result<()> {
     println!("Status:      {}", state_str);
     println!("Socket:      {}", config.socket_path.display());
     println!("PID file:    {}", config.pid_file.display());
+    println!("Log file:    {}", config.log_file.display());
 
     if let Some(info) = manager.info() {
         println!("PID:         {}", info.pid);

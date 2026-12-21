@@ -56,6 +56,30 @@ impl Default for LifecycleConfig {
     }
 }
 
+/// Logs larger than this are started afresh when a daemon is spawned.
+const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Open the daemon log for a newly spawned daemon and return handles for its
+/// stdout and stderr. The log is appended to, and started afresh once it is
+/// larger than `MAX_LOG_BYTES`.
+pub fn open_daemon_log(path: &std::path::Path) -> Result<(Stdio, Stdio)> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).ok();
+    }
+    let too_big = fs::metadata(path)
+        .map(|m| m.len() > MAX_LOG_BYTES)
+        .unwrap_or(false);
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(!too_big)
+        .write(true)
+        .truncate(too_big)
+        .open(path)
+        .with_context(|| format!("Failed to open daemon log {}", path.display()))?;
+    let stderr = file.try_clone().context("Failed to share daemon log")?;
+    Ok((Stdio::from(file), Stdio::from(stderr)))
+}
+
 /// Daemon process state.
 ///
 /// State machine transitions:
@@ -592,11 +616,12 @@ impl LifecycleManager {
 
         // Spawn daemon process
         let socket_path = self.config.socket_path.to_string_lossy();
+        let (stdout, stderr) = open_daemon_log(&self.config.log_file)?;
         let child = Command::new(&daemon_bin)
             .args(["--socket", socket_path.as_ref()])
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr)
             .spawn()
             .context("Failed to spawn daemon process")?;
 
@@ -811,6 +836,34 @@ mod tests {
         assert!(manager.wait_for_exit(Duration::from_secs(5)));
         assert!(!is_process_alive(pid));
         assert!(!LifecycleManager::from_pid_file(config).is_running());
+    }
+
+    #[test]
+    fn daemon_log_is_appended_and_capped() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs").join("rpytest.log");
+        {
+            let (stdout, _) = open_daemon_log(&path).unwrap();
+            drop(stdout);
+        }
+        fs::write(&path, "first\n").unwrap();
+        let mut child = Command::new("sh")
+            .args(["-c", "echo out; echo err >&2"])
+            .stdout(open_daemon_log(&path).unwrap().0)
+            .stderr(open_daemon_log(&path).unwrap().1)
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("first\n"), "{text}");
+        assert!(text.contains("out") && text.contains("err"), "{text}");
+
+        let mut big = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        big.write_all(&vec![b'x'; (MAX_LOG_BYTES + 1) as usize])
+            .unwrap();
+        drop(open_daemon_log(&path).unwrap());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
     }
 
     #[test]
