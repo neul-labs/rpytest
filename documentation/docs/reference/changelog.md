@@ -9,6 +9,8 @@ All notable changes to rpytest are documented here.
 - Release archives, the Homebrew formula and the pip and npm packages include
   `rpytest-daemon` next to `rpytest`, and the CLI also finds the daemon on
   `PATH` or under its platform-specific name (#21)
+- Embedded-python runs no longer interleave when two start at once, which
+  broke output capture with "I/O operation on closed file" (#77)
 - The CLI's log lines go to stderr, so stdout carries only results; routine
   INFO lines are shown with `-v`, debug lines with `-vv` (#61)
 - One unknown node ID no longer turns a whole pytest batch into errors: the
