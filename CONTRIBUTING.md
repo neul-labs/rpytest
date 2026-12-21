@@ -70,7 +70,7 @@ Open an issue tagged `question` if you're unsure about:
 - Architecture or design decisions
 - Whether a feature is planned
 
-Reaching the maintainer privately: **me@dipankar.name**.
+For security matters, report privately through [Report a vulnerability](https://github.com/neul-labs/rpytest/security/advisories/new). For everything else, open an issue or start a discussion.
 
 ## Roadmap, labels and mentorship
 
