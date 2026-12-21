@@ -10,6 +10,9 @@ All notable changes to rpytest are documented here.
   IDs pytest could not find are reported on their own with pytest's message,
   the rest of the batch runs, and failed and errored tests are listed in a
   short test summary (#58)
+- Runs and collections that take longer than 30 seconds no longer fail with
+  "Operation timed out after 30s"; the CLI waits for them, and the request
+  socket no longer re-sends a request after a minute (#69)
 - `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
