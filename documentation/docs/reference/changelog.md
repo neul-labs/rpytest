@@ -10,6 +10,8 @@ All notable changes to rpytest are documented here.
   pytest's ERRORS and FAILURES sections in that style. Without `--tb`,
   pytest's default or the project's `addopts` applies. The README lists the
   flags that are accepted but not yet acted on (#64)
+- The CLI's log lines go to stderr, so stdout carries only results; routine
+  INFO lines are shown with `-v`, debug lines with `-vv` (#61)
 - One unknown node ID no longer turns a whole pytest batch into errors: the
   IDs pytest could not find are reported on their own with pytest's message,
   the rest of the batch runs, and failed and errored tests are listed in a
