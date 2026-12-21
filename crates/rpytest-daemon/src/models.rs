@@ -148,6 +148,9 @@ pub struct RunSummary {
     /// Failed and errored tests, in run order.
     #[serde(default)]
     pub problems: Vec<TestResult>,
+    /// pytest's ERRORS and FAILURES sections, when the executor keeps them.
+    #[serde(default)]
+    pub report: Option<String>,
 }
 
 /// Native test node discovered via AST parsing.

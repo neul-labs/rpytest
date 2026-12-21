@@ -7,6 +7,6 @@ pub use client::DaemonManager;
 pub use lifecycle::find_daemon_binary;
 #[allow(unused_imports)]
 pub use lifecycle::{
-    CleanupResult, ContextCleaner, DaemonInfo, DaemonState, HealthCheckResult, LifecycleConfig,
-    LifecycleManager,
+    open_daemon_log, CleanupResult, ContextCleaner, DaemonInfo, DaemonState, HealthCheckResult,
+    LifecycleConfig, LifecycleManager,
 };

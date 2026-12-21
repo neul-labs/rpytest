@@ -400,7 +400,7 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
     ) -> Result<RunSummary> {
-        self.run_tests_with_junit(node_ids, workers, maxfail, None)
+        self.run_tests_with_junit(node_ids, workers, maxfail, None, None)
             .await
     }
 
@@ -410,6 +410,7 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
         junit_dir: Option<PathBuf>,
+        tb: Option<String>,
     ) -> Result<RunSummary> {
         self.total_runs += 1;
 
@@ -419,6 +420,9 @@ impl RepoContext {
         config.maxfail = maxfail;
         let report_skips = junit_dir.is_some();
         config.junit_dir = junit_dir;
+        if let Some(style) = tb {
+            config.extra_args.push(format!("--tb={}", style));
+        }
         {
             let mut executor = self.executor.lock();
             executor.configure(config);
@@ -467,9 +471,10 @@ impl RepoContext {
         // Run tests (excluding pre-skipped ones)
         let executor = self.executor.clone();
         let start_time = SystemTime::now();
-        let results = {
+        let (results, report) = {
             let executor = executor.lock();
-            executor.run_tests(&runnable_node_ids).await
+            let results = executor.run_tests(&runnable_node_ids).await;
+            (results, executor.take_report())
         };
 
         // Process results
@@ -548,6 +553,7 @@ impl RepoContext {
             errors,
             duration_ms,
             problems,
+            report,
         })
     }
 

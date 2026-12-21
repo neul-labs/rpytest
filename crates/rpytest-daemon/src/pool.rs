@@ -94,7 +94,7 @@ while run_count < max_runs:
             try:
                 plugin = WorkerPlugin()
                 exit_code = pytest.main(
-                    request['tests'] + request.get('args', []) + ['-q', '--tb=short', '-p', 'no:cacheprovider'],
+                    request['tests'] + ['-q', '--tb=short', '-p', 'no:cacheprovider'] + request.get('args', []),
                     plugins=[plugin]
                 )
             finally:

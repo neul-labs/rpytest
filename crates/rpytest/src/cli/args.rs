@@ -281,11 +281,10 @@ impl Cli {
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 25] = [
+        let checks: [(&'static str, bool); 24] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
-            ("--tb", self.tb.is_some()),
             ("--showlocals", self.showlocals),
             ("-r", self.report_summary.is_some()),
             ("--ignore", !self.ignore.is_empty()),
@@ -749,7 +748,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             cli.unimplemented_flags(),
-            vec!["--lf", "--tb", "--ignore", "--reruns"]
+            vec!["--lf", "--ignore", "--reruns"]
         );
     }
 

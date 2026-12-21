@@ -36,6 +36,12 @@ pub trait TestExecutor: Send + Sync + std::fmt::Debug {
 
     /// Kill all running processes.
     fn kill_all(&self);
+
+    /// pytest's ERRORS and FAILURES sections from the runs since the last
+    /// call, if this executor keeps them.
+    fn take_report(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Create the best available executor based on the requested mode.
@@ -209,6 +215,69 @@ pub struct PythonExecutor {
     working_dir: Option<PathBuf>,
     /// Running processes
     processes: Arc<Mutex<HashMap<String, tokio::process::Child>>>,
+    /// Failure sections from the batches run since the last `take_report`.
+    reports: Arc<Mutex<FailureReport>>,
+}
+
+/// pytest's ERRORS and FAILURES sections, gathered across batches.
+#[derive(Debug, Default)]
+struct FailureReport {
+    errors: Vec<String>,
+    failures: Vec<String>,
+}
+
+impl FailureReport {
+    /// Add the sections of one pytest run's terminal output.
+    fn add(&mut self, text: &str) {
+        let mut current: Option<(&str, Vec<&str>)> = None;
+        let finish = |section: Option<(&str, Vec<&str>)>, report: &mut Self| {
+            if let Some((name, lines)) = section {
+                let body = lines.join("\n").trim_end().to_string();
+                if !body.is_empty() {
+                    match name {
+                        "ERRORS" => report.errors.push(body),
+                        _ => report.failures.push(body),
+                    }
+                }
+            }
+        };
+        for line in text.lines() {
+            if let Some(title) = section_title(line) {
+                finish(current.take(), self);
+                if matches!(title, "ERRORS" | "FAILURES") {
+                    current = Some((title, Vec::new()));
+                }
+                continue;
+            }
+            if let Some((_, lines)) = current.as_mut() {
+                lines.push(line);
+            }
+        }
+        finish(current, self);
+    }
+
+    /// The sections in pytest's order, or `None` if there are none.
+    fn render(&self) -> Option<String> {
+        let mut out = Vec::new();
+        for (title, bodies) in [("ERRORS", &self.errors), ("FAILURES", &self.failures)] {
+            if !bodies.is_empty() {
+                out.push(format!("{:=^80}", format!(" {} ", title)));
+                out.extend(bodies.iter().cloned());
+            }
+        }
+        (!out.is_empty()).then(|| out.join("\n"))
+    }
+}
+
+/// The title of a pytest section header such as `==== FAILURES ====`.
+fn section_title(line: &str) -> Option<&str> {
+    let line = line.trim_end();
+    let inner = line.strip_prefix("==")?.strip_suffix("==")?;
+    let title = inner.trim_matches('=');
+    if title.len() + 4 > line.len() || !title.starts_with(' ') || !title.ends_with(' ') {
+        return None;
+    }
+    Some(title.trim())
 }
 
 struct PytestOutput {
@@ -294,6 +363,7 @@ impl Default for PythonExecutor {
             config: ExecutorConfig::new(),
             working_dir: None,
             processes: Arc::new(Mutex::new(HashMap::new())),
+            reports: Arc::new(Mutex::new(FailureReport::default())),
         }
     }
 }
@@ -306,6 +376,7 @@ impl PythonExecutor {
             config: ExecutorConfig::new(),
             working_dir: None,
             processes: Arc::new(Mutex::new(HashMap::new())),
+            reports: Arc::new(Mutex::new(FailureReport::default())),
         }
     }
 
@@ -336,6 +407,7 @@ impl PythonExecutor {
             )
             .remove(0));
         }
+        self.reports.lock().add(&output.text);
         let mut result = self.parse_batch_output(&node_ids, &output).remove(0);
         result.duration_ms = Self::extract_duration(&output.text).unwrap_or(0);
         if result.message.is_none() {
@@ -415,6 +487,7 @@ impl PythonExecutor {
                 Err(error) => return error_results(node_ids, &error.to_string()),
             };
             let Some(message) = output.usage_message.clone() else {
+                self.reports.lock().add(&output.text);
                 return self.parse_batch_output(node_ids, &output);
             };
             if node_ids.len() == 1 {
@@ -471,8 +544,8 @@ impl PythonExecutor {
             args.push(node_id.clone());
         }
 
-        // Add configuration
-        args.push("--tb=short".to_string());
+        // Add configuration. `--tb` is left to the request, `addopts` or
+        // pytest's default.
         args.push("--no-header".to_string());
 
         // Add maxfail
@@ -665,6 +738,10 @@ impl TestExecutor for PythonExecutor {
 
     fn kill_all(&self) {
         PythonExecutor::kill_all(self)
+    }
+
+    fn take_report(&self) -> Option<String> {
+        std::mem::take(&mut *self.reports.lock()).render()
     }
 }
 
@@ -1051,6 +1128,35 @@ mod tests {
             "tests/test_x.py::test_qq",
             "tests/test_x.py::test_q"
         ));
+    }
+
+    #[test]
+    fn failure_report_keeps_errors_then_failures_across_batches() {
+        let batch = |name: &str, kind: &str| {
+            format!(
+                "t.py::{name} {kind}\n\n{:=^40}\n{:_^40}\n\n    body of {name}\n{:=^40}\nFAILED t.py::{name}\n{:=^40}\n",
+                format!(" {} ", if kind == "ERROR" { "ERRORS" } else { "FAILURES" }),
+                format!(" {name} "),
+                " short test summary info ",
+                " 1 failed in 0.01s ",
+            )
+        };
+        let mut report = FailureReport::default();
+        report.add(&batch("test_a", "FAILED"));
+        report.add("t.py::test_b PASSED\n=== 1 passed in 0.01s ===\n");
+        report.add(&batch("test_c", "ERROR"));
+        let text = report.render().unwrap();
+        let errors = text.find(" ERRORS ").unwrap();
+        let failures = text.find(" FAILURES ").unwrap();
+        assert!(errors < failures, "{}", text);
+        assert!(text.find("body of test_c").unwrap() < failures);
+        assert!(text.find("body of test_a").unwrap() > failures);
+        assert!(!text.contains("short test summary"), "{}", text);
+        assert!(!text.contains("1 failed"), "{}", text);
+        assert_eq!(FailureReport::default().render(), None);
+        assert_eq!(section_title("===== FAILURES ====="), Some("FAILURES"));
+        assert_eq!(section_title("=========="), None);
+        assert_eq!(section_title("==x=="), None);
     }
 
     #[test]

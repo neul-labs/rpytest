@@ -60,13 +60,16 @@ fn main() -> Result<()> {
         _ => "rpytest_daemon=trace",
     };
 
-    let subscriber = tracing_subscriber::fmt().with_env_filter(
-        EnvFilter::from_default_env().add_directive(
-            log_level
-                .parse()
-                .unwrap_or_else(|_| tracing::Level::INFO.into()),
-        ),
-    );
+    // When started by the CLI, output goes to the daemon log file: no colours.
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::from_default_env().add_directive(
+                log_level
+                    .parse()
+                    .unwrap_or_else(|_| tracing::Level::INFO.into()),
+            ),
+        )
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stdout()));
 
     match args.log_format {
         LogFormat::Pretty => subscriber.with_target(false).init(),

@@ -56,6 +56,30 @@ impl Default for LifecycleConfig {
     }
 }
 
+/// Logs larger than this are started afresh when a daemon is spawned.
+const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
+
+/// Open the daemon log for a newly spawned daemon and return handles for its
+/// stdout and stderr. The log is appended to, and started afresh once it is
+/// larger than `MAX_LOG_BYTES`.
+pub fn open_daemon_log(path: &std::path::Path) -> Result<(Stdio, Stdio)> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).ok();
+    }
+    let too_big = fs::metadata(path)
+        .map(|m| m.len() > MAX_LOG_BYTES)
+        .unwrap_or(false);
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(!too_big)
+        .write(true)
+        .truncate(too_big)
+        .open(path)
+        .with_context(|| format!("Failed to open daemon log {}", path.display()))?;
+    let stderr = file.try_clone().context("Failed to share daemon log")?;
+    Ok((Stdio::from(file), Stdio::from(stderr)))
+}
+
 /// Daemon process state.
 ///
 /// State machine transitions:
@@ -201,6 +225,40 @@ impl LifecycleManager {
             start_time: None,
             last_health_check: None,
             tracked_pid: None,
+        }
+    }
+
+    /// Create a manager for a daemon started by another process, using the
+    /// PID file. The daemon counts as running if that process is alive.
+    pub fn from_pid_file(config: LifecycleConfig) -> Self {
+        let mut manager = Self::new(config);
+        if let Some(pid) = manager.read_pid() {
+            if is_process_alive(pid) {
+                manager.tracked_pid = Some(pid);
+                manager.current_state = DaemonState::Running;
+            }
+        }
+        manager
+    }
+
+    /// PID of the tracked daemon, if any.
+    pub fn pid(&self) -> Option<u32> {
+        self.tracked_pid
+    }
+
+    /// Wait up to `timeout` for the tracked daemon to exit.
+    /// Returns true if it is no longer running.
+    pub fn wait_for_exit(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        loop {
+            match self.tracked_pid {
+                Some(pid) if is_process_alive(pid) => {}
+                _ => return true,
+            }
+            if Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
     }
 
@@ -558,11 +616,12 @@ impl LifecycleManager {
 
         // Spawn daemon process
         let socket_path = self.config.socket_path.to_string_lossy();
+        let (stdout, stderr) = open_daemon_log(&self.config.log_file)?;
         let child = Command::new(&daemon_bin)
             .args(["--socket", socket_path.as_ref()])
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(stdout)
+            .stderr(stderr)
             .spawn()
             .context("Failed to spawn daemon process")?;
 
@@ -782,6 +841,64 @@ pub struct CleanupResult {
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[cfg(unix)]
+    #[test]
+    fn stop_ends_a_daemon_found_through_its_pid_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // An orphaned process, like a daemon started by an earlier CLI run.
+        let output = Command::new("sh")
+            .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+            .output()
+            .unwrap();
+        let pid: u32 = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap();
+        let config = LifecycleConfig {
+            socket_path: dir.path().join("rpytest.sock"),
+            pid_file: dir.path().join("rpytest.pid"),
+            log_file: dir.path().join("rpytest.log"),
+            ..LifecycleConfig::default()
+        };
+        fs::write(&config.pid_file, pid.to_string()).unwrap();
+
+        let mut manager = LifecycleManager::from_pid_file(config.clone());
+        assert!(manager.is_running());
+        assert_eq!(manager.pid(), Some(pid));
+        manager.stop().unwrap();
+        assert!(manager.wait_for_exit(Duration::from_secs(5)));
+        assert!(!is_process_alive(pid));
+        assert!(!LifecycleManager::from_pid_file(config).is_running());
+    }
+
+    #[test]
+    fn daemon_log_is_appended_and_capped() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs").join("rpytest.log");
+        {
+            let (stdout, _) = open_daemon_log(&path).unwrap();
+            drop(stdout);
+        }
+        fs::write(&path, "first\n").unwrap();
+        let mut child = Command::new("sh")
+            .args(["-c", "echo out; echo err >&2"])
+            .stdout(open_daemon_log(&path).unwrap().0)
+            .stderr(open_daemon_log(&path).unwrap().1)
+            .spawn()
+            .unwrap();
+        child.wait().unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("first\n"), "{text}");
+        assert!(text.contains("out") && text.contains("err"), "{text}");
+
+        let mut big = fs::OpenOptions::new().append(true).open(&path).unwrap();
+        big.write_all(&vec![b'x'; (MAX_LOG_BYTES + 1) as usize])
+            .unwrap();
+        drop(open_daemon_log(&path).unwrap());
+        assert_eq!(fs::metadata(&path).unwrap().len(), 0);
+    }
 
     #[test]
     fn daemon_is_looked_up_with_the_cli_target_suffix() {

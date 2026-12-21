@@ -132,9 +132,10 @@ impl DaemonManager {
         }
 
         anyhow::bail!(
-            "Failed to connect to daemon at {} after {} attempts",
+            "Failed to connect to daemon at {} after {} attempts; the daemon's output is in {}",
             self.socket_path.display(),
-            max_retries
+            max_retries,
+            crate::daemon::LifecycleConfig::default().log_file.display()
         )
     }
 
@@ -174,10 +175,13 @@ impl DaemonManager {
             cmd.arg(pid_path);
         }
 
-        // Spawn detached from parent
+        // Spawn detached from parent, keeping its output in the daemon log.
+        let log_file = crate::daemon::LifecycleConfig::default().log_file;
+        let (stdout, stderr) = crate::daemon::open_daemon_log(&log_file)?;
+        debug!("Daemon output goes to {}", log_file.display());
         cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
+        cmd.stdout(stdout);
+        cmd.stderr(stderr);
 
         // On Unix, we can use setsid to fully detach
         #[cfg(unix)]
