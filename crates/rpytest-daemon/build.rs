@@ -4,13 +4,17 @@
 //! and fixes libpython dylib linking on macOS for Python installations with broken install_names
 //! (e.g. mise/pyenv builds that bake in `/install/lib/` as the install_name).
 
+#[cfg(target_os = "macos")]
 use std::process::Command;
 
 fn main() {
     // Enable PyO3 conditional compilation flags (Py_3_8, Py_3_9, etc.)
     // This allows version-specific code paths using #[cfg(Py_3_12)] etc.
     #[cfg(feature = "embedded-python")]
-    pyo3_build_config::use_pyo3_cfgs();
+    {
+        pyo3_build_config::use_pyo3_cfgs();
+        add_libpython_rpath();
+    }
 
     // Rerun build script if Python-related env vars change
     println!("cargo:rerun-if-env-changed=PYO3_PYTHON");
@@ -23,6 +27,23 @@ fn main() {
     // We fix this before linking so the final binary references the correct path.
     #[cfg(target_os = "macos")]
     fix_macos_libpython_install_name();
+}
+
+/// Record the interpreter's library directory as an rpath on Linux, so a daemon
+/// built against a Python outside the default library path (uv, pyenv, mise,
+/// conda) starts without `LD_LIBRARY_PATH`.
+#[cfg(feature = "embedded-python")]
+fn add_libpython_rpath() {
+    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    if target_os != "linux" {
+        return;
+    }
+    let config = pyo3_build_config::get();
+    if config.shared {
+        if let Some(lib_dir) = &config.lib_dir {
+            println!("cargo:rustc-link-arg=-Wl,-rpath,{lib_dir}");
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

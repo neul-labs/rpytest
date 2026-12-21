@@ -9,9 +9,10 @@
 //!
 //! ## Features
 //!
-//! - `embedded-python` (default): Use PyO3 to embed Python for direct pytest execution,
-//!   eliminating subprocess overhead.
-//! - `subprocess-only`: Disable embedded Python, always use subprocess execution.
+//! - `embedded-python` (opt-in): Use PyO3 to embed Python for `--execution-mode embedded`.
+//!   This links libpython, so building needs the Python development library. Without
+//!   it the daemon runs pytest in subprocesses and does not depend on libpython.
+//! - `subprocess-only`: Kept for compatibility; subprocess execution is the default.
 
 pub mod collector;
 pub mod context;
