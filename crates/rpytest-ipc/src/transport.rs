@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use nng::{
-    options::{Options, RecvTimeout, SendTimeout},
+    options::{protocol::reqrep::ResendTime, Options, RecvTimeout, SendTimeout},
     Protocol, Socket,
 };
 use rpytest_core::protocol::{Request, Response};
@@ -14,6 +14,23 @@ use thiserror::Error;
 use tracing::{debug, instrument};
 
 use crate::framing::{self, FramingError};
+
+/// How long to wait for the reply to a request that does not run tests.
+const SHORT_REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How long to wait for the daemon's reply to `request`. Requests that
+/// collect or run tests take as long as the suite does, so they wait for
+/// the reply without a limit; the others keep a short timeout.
+pub fn reply_timeout(request: &Request) -> Option<Duration> {
+    match request {
+        Request::InitContext { .. }
+        | Request::Collect { .. }
+        | Request::Run { .. }
+        | Request::RunStream { .. }
+        | Request::RunWithRerun { .. } => None,
+        _ => Some(SHORT_REPLY_TIMEOUT),
+    }
+}
 
 /// Errors that can occur during IPC operations.
 #[derive(Debug, Error)]
@@ -65,12 +82,17 @@ impl DaemonClient {
                 IpcError::ConnectionFailed(format!("Failed to create socket: {}", e))
             })?;
 
-            // Set timeouts
+            // Set timeouts. The receive timeout is set per request in `send`.
             socket
-                .set_opt::<RecvTimeout>(Some(Duration::from_secs(30)))
+                .set_opt::<RecvTimeout>(Some(SHORT_REPLY_TIMEOUT))
                 .map_err(|e| {
                     IpcError::ConnectionFailed(format!("Failed to set recv timeout: {}", e))
                 })?;
+            // REQ sockets re-send a request that has had no reply for a minute,
+            // which would start a long test run a second time.
+            socket.set_opt::<ResendTime>(None).map_err(|e| {
+                IpcError::ConnectionFailed(format!("Failed to disable request resend: {}", e))
+            })?;
             socket
                 .set_opt::<SendTimeout>(Some(Duration::from_secs(10)))
                 .map_err(|e| {
@@ -106,6 +128,10 @@ impl DaemonClient {
 
         // Clone socket for the blocking task
         let socket = self.socket.clone();
+        let reply_timeout = reply_timeout(request);
+        socket
+            .set_opt::<RecvTimeout>(reply_timeout)
+            .map_err(|e| IpcError::SendFailed(format!("Failed to set recv timeout: {}", e)))?;
 
         let response_bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, IpcError> {
             // Send the frame
@@ -120,7 +146,7 @@ impl DaemonClient {
                 if matches!(e, nng::Error::Closed | nng::Error::ConnectionReset) {
                     IpcError::ConnectionClosed
                 } else if matches!(e, nng::Error::TimedOut) {
-                    IpcError::Timeout(Duration::from_secs(30))
+                    IpcError::Timeout(reply_timeout.unwrap_or(SHORT_REPLY_TIMEOUT))
                 } else {
                     IpcError::ReceiveFailed(format!("Receive failed: {}", e))
                 }
@@ -224,6 +250,24 @@ mod tests {
             Err(e) => panic!("Unexpected error type: {:?}", e),
             Ok(_) => panic!("Should have failed to connect"),
         }
+    }
+
+    #[test]
+    fn test_runs_wait_for_their_reply() {
+        let run = Request::Run {
+            context_id: "ctx".to_string(),
+            node_ids: vec![],
+            workers: None,
+            maxfail: None,
+            junit_dir: None,
+        };
+        assert_eq!(reply_timeout(&run), None);
+        let collect = Request::Collect {
+            context_id: "ctx".to_string(),
+            force: true,
+        };
+        assert_eq!(reply_timeout(&collect), None);
+        assert_eq!(reply_timeout(&Request::Ping), Some(SHORT_REPLY_TIMEOUT));
     }
 
     #[tokio::test]

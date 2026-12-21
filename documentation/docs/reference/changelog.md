@@ -9,6 +9,9 @@ All notable changes to rpytest are documented here.
 - A daemon started by the CLI writes its output to `rpytest.log` in the
   runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
   discarding it; connect failures and `--daemon-status` show the path (#62)
+- Runs and collections that take longer than 30 seconds no longer fail with
+  "Operation timed out after 30s"; the CLI waits for them, and the request
+  socket no longer re-sends a request after a minute (#69)
 - `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
