@@ -53,6 +53,21 @@ cargo install --path crates/rpytest-daemon
 > **Note:** rpytest requires the `rpytest-daemon` binary to function. Both packages
 > must be installed when using `cargo install`.
 
+The daemon runs pytest in subprocesses and does not need `libpython`, so the
+default build works with any Python 3 that has pytest installed. The optional
+in-process executor (`--execution-mode embedded`) is behind the
+`embedded-python` feature:
+
+```bash
+cargo install rpytest-daemon --features embedded-python
+```
+
+That build links `libpython` through PyO3, so it needs the Python development
+library when compiling (for example `python3-dev` on Debian and Ubuntu). On
+Linux the build records the interpreter's library directory as an rpath, so the
+daemon starts without `LD_LIBRARY_PATH`. If you later move or remove that
+Python, rebuild the daemon.
+
 ## Usage
 
 rpytest mirrors pytest's CLI exactly. If you know pytest, you know rpytest.

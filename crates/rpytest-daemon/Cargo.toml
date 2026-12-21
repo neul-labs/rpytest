@@ -18,7 +18,10 @@ name = "rpytest-daemon"
 path = "src/main.rs"
 
 [features]
-default = ["embedded-python"]
+# The default build runs pytest in subprocesses and does not link libpython.
+# `embedded-python` adds `--execution-mode embedded`, which links libpython
+# through PyO3 and so needs the Python development library at build time.
+default = []
 embedded-python = ["dep:pyo3"]
 subprocess-only = []
 
