@@ -804,6 +804,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             workers: parse_workers(&cli.workers),
             maxfail: cli.effective_maxfail(),
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
+            tb: cli.tb.clone(),
         })
         .await?;
 
@@ -816,6 +817,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             errors,
             duration_ms,
             problems,
+            report,
         } => {
             if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
                 cli::junit::write(
@@ -827,6 +829,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                 )?;
             }
             output.newline();
+            output.failure_report(report.as_deref());
             output.short_summary(&problems);
             output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
 
@@ -1195,6 +1198,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 workers: parse_workers(&cli.workers),
                 maxfail: cli.effective_maxfail(),
                 junit_dir: None,
+                tb: cli.tb.clone(),
             })
             .await?;
 
@@ -1291,6 +1295,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
+                            tb: cli.tb.clone(),
                         })
                         .await;
 
@@ -1418,6 +1423,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             workers: parse_workers(&cli.workers),
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
+                            tb: cli.tb.clone(),
                         })
                         .await;
 
