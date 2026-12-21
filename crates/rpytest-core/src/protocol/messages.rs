@@ -277,6 +277,9 @@ pub enum Response {
         errors: usize,
         /// Total duration in milliseconds.
         duration_ms: u64,
+        /// Failed and errored tests, with pytest's message when there is one.
+        #[serde(default)]
+        problems: Vec<TestResultInfo>,
     },
 
     /// Worker pool status.
@@ -592,6 +595,12 @@ mod tests {
                 skipped: 1,
                 errors: 0,
                 duration_ms: 5000,
+                problems: vec![TestResultInfo {
+                    node_id: "test.py::test_bad".to_string(),
+                    outcome: "failed".to_string(),
+                    duration_ms: 3,
+                    message: Some("assert 0".to_string()),
+                }],
             },
             Response::ShutdownAck,
             Response::Pong,

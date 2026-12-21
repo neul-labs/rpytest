@@ -145,6 +145,9 @@ pub struct RunSummary {
     pub skipped: usize,
     pub errors: usize,
     pub duration_ms: u64,
+    /// Failed and errored tests, in run order.
+    #[serde(default)]
+    pub problems: Vec<TestResult>,
 }
 
 /// Native test node discovered via AST parsing.
