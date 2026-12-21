@@ -8,6 +8,9 @@ All notable changes to rpytest are documented here.
 
 - The CLI's log lines go to stderr, so stdout carries only results; routine
   INFO lines are shown with `-v`, debug lines with `-vv` (#61)
+- Runs and collections that take longer than 30 seconds no longer fail with
+  "Operation timed out after 30s"; the CLI waits for them, and the request
+  socket no longer re-sends a request after a minute (#69)
 - `rpytest-daemon` builds and runs without `libpython`: the PyO3 embedded
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
