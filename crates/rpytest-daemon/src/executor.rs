@@ -211,6 +211,77 @@ pub struct PythonExecutor {
 struct PytestOutput {
     text: String,
     failed: bool,
+    /// Set when pytest stopped with a usage error because it could not find
+    /// some of the requested node IDs: the IDs it named, without parameters.
+    not_found: Vec<String>,
+    /// pytest's own explanation of the usage error.
+    usage_message: Option<String>,
+}
+
+/// The part of a node ID that pytest names in "not found" errors: the path
+/// and names, without the parameter suffix.
+fn node_key(node_id: &str) -> &str {
+    node_id.split('[').next().unwrap_or(node_id)
+}
+
+/// Node IDs pytest reported as unknown (`ERROR: not found: ...`), relative to
+/// `working_dir` when pytest printed an absolute path.
+fn parse_not_found(text: &str, working_dir: Option<&Path>) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            line.trim().strip_prefix("ERROR: not found: ").or_else(|| {
+                line.trim()
+                    .strip_prefix("ERROR: file or directory not found: ")
+            })
+        })
+        .map(|arg| {
+            let arg = node_key(arg.trim());
+            match working_dir.and_then(|dir| Path::new(arg).strip_prefix(dir).ok()) {
+                Some(relative) => relative.to_string_lossy().replace('\\', "/"),
+                None => arg.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// Whether pytest's "not found" key refers to `node_id`.
+fn matches_not_found(node_id: &str, key: &str) -> bool {
+    let id_key = node_key(node_id);
+    key == id_key || key.ends_with(&format!("/{}", id_key))
+}
+
+/// pytest's explanation, for a result message: its non-empty stderr lines,
+/// or the end of stdout when stderr is empty.
+fn pytest_message(stdout: &str, stderr: &str) -> Option<String> {
+    let pick = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(str::trim_end)
+            .filter(|line| !line.trim().is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let mut lines = pick(stderr);
+    if lines.is_empty() {
+        lines = pick(stdout);
+        let skip = lines.len().saturating_sub(20);
+        lines.drain(..skip);
+    }
+    lines.truncate(20);
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn error_results(node_ids: &[String], message: &str) -> Vec<TestResult> {
+    node_ids
+        .iter()
+        .map(|node_id| TestResult {
+            node_id: node_id.clone(),
+            outcome: TestOutcome::Error,
+            duration_ms: 0,
+            message: Some(message.to_string()),
+            stdout: None,
+            stderr: None,
+        })
+        .collect()
 }
 
 impl Default for PythonExecutor {
@@ -255,6 +326,13 @@ impl PythonExecutor {
     pub async fn run_test(&self, node_id: &str) -> Result<TestResult> {
         let node_ids = [node_id.to_owned()];
         let output = self.run_pytest(&node_ids).await?;
+        if let Some(message) = &output.usage_message {
+            return Ok(error_results(
+                &node_ids,
+                &format!("pytest could not find this test: {}", message),
+            )
+            .remove(0));
+        }
         let mut result = self.parse_batch_output(&node_ids, &output).remove(0);
         result.duration_ms = Self::extract_duration(&output.text).unwrap_or(0);
         if result.message.is_none() {
@@ -319,24 +397,51 @@ impl PythonExecutor {
     }
 
     /// Run a batch of tests.
-    async fn run_batch(&self, node_ids: &[String]) -> Vec<TestResult> {
-        match self.run_pytest(node_ids).await {
-            Ok(output) => self.parse_batch_output(node_ids, &output),
-            Err(error) => {
-                let message = error.to_string();
-                node_ids
-                    .iter()
-                    .map(|node_id| TestResult {
-                        node_id: node_id.clone(),
-                        outcome: TestOutcome::Error,
-                        duration_ms: 0,
-                        message: Some(message.clone()),
-                        stdout: None,
-                        stderr: None,
-                    })
-                    .collect()
+    ///
+    /// When pytest rejects some node IDs it runs nothing, so the IDs it
+    /// named are set aside and the rest of the batch is run again. Each set
+    /// is split until every unknown ID is isolated and reported on its own,
+    /// with pytest's message.
+    fn run_batch<'a>(
+        &'a self,
+        node_ids: &'a [String],
+    ) -> futures::future::BoxFuture<'a, Vec<TestResult>> {
+        Box::pin(async move {
+            let output = match self.run_pytest(node_ids).await {
+                Ok(output) => output,
+                Err(error) => return error_results(node_ids, &error.to_string()),
+            };
+            let Some(message) = output.usage_message.clone() else {
+                return self.parse_batch_output(node_ids, &output);
+            };
+            if node_ids.len() == 1 {
+                return error_results(
+                    node_ids,
+                    &format!("pytest could not find this test: {}", message),
+                );
             }
-        }
+
+            let (suspects, rest): (Vec<String>, Vec<String>) =
+                node_ids.iter().cloned().partition(|id| {
+                    output
+                        .not_found
+                        .iter()
+                        .any(|key| matches_not_found(id, key))
+                });
+            let (first, second) = if !suspects.is_empty() && !rest.is_empty() {
+                (rest, suspects)
+            } else {
+                let middle = node_ids.len() / 2;
+                (node_ids[..middle].to_vec(), node_ids[middle..].to_vec())
+            };
+            warn!(
+                "pytest did not recognise some of {} node IDs; running the batch again without them",
+                node_ids.len()
+            );
+            let mut results = self.run_batch(&first).await;
+            results.extend(self.run_batch(&second).await);
+            results
+        })
     }
 
     /// Run pytest with the given arguments.
@@ -351,6 +456,8 @@ impl PythonExecutor {
             return Ok(PytestOutput {
                 text: output,
                 failed: false,
+                not_found: Vec::new(),
+                usage_message: None,
             });
         }
 
@@ -394,23 +501,40 @@ impl PythonExecutor {
             DaemonError::PythonExecution(format!("could not run pytest: {}", error))
         })?;
         let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
         let failed = match output.status.code() {
             Some(0) => false,
             Some(1) => true,
-            _ => {
-                let detail = stderr.lines().find(|line| !line.trim().is_empty());
+            code => {
+                let detail = pytest_message(&stdout, &stderr);
+                // Exit status 4 is a usage error; "not found" names unknown IDs.
+                if code == Some(4) {
+                    let not_found = parse_not_found(
+                        &format!("{}\n{}", stderr, stdout),
+                        self.working_dir.as_deref(),
+                    );
+                    if !not_found.is_empty() {
+                        return Ok(PytestOutput {
+                            text: format!("{}\n{}", stdout, stderr),
+                            failed: true,
+                            not_found,
+                            usage_message: Some(detail.unwrap_or_default().replace('\n', " ")),
+                        });
+                    }
+                }
                 let mut message = format!("pytest terminated with {}", output.status);
                 if let Some(detail) = detail {
                     message.push_str(": ");
-                    message.push_str(detail);
+                    message.push_str(&detail);
                 }
                 return Err(DaemonError::PythonExecution(message));
             }
         };
-        let stdout = String::from_utf8_lossy(&output.stdout);
         Ok(PytestOutput {
             text: format!("{}\n{}", stdout, stderr),
             failed,
+            not_found: Vec::new(),
+            usage_message: None,
         })
     }
 
@@ -893,6 +1017,102 @@ mod tests {
         PytestOutput {
             text: text.into(),
             failed,
+            not_found: Vec::new(),
+            usage_message: None,
+        }
+    }
+
+    #[test]
+    fn parses_not_found_errors() {
+        let stderr = "ERROR: not found: /repo/tests/test_x.py::test_q\n(no match in any of [<Module test_x.py>])\n\nERROR: not found: /repo/tests/test_x.py::TestA::test_b\n(no match in any of [<Class TestA>])\n";
+        assert_eq!(
+            parse_not_found(stderr, Some(Path::new("/repo"))),
+            ["tests/test_x.py::test_q", "tests/test_x.py::TestA::test_b"]
+        );
+        assert_eq!(
+            parse_not_found(
+                "ERROR: file or directory not found: tests/test_y.py::test_a[1]\n",
+                None
+            ),
+            ["tests/test_y.py::test_a"]
+        );
+        assert!(matches_not_found(
+            "tests/test_x.py::test_q[a::b]",
+            "tests/test_x.py::test_q"
+        ));
+        assert!(matches_not_found(
+            "tests/test_x.py::test_q",
+            "/elsewhere/tests/test_x.py::test_q"
+        ));
+        assert!(!matches_not_found(
+            "tests/test_x.py::test_qq",
+            "tests/test_x.py::test_q"
+        ));
+    }
+
+    #[test]
+    fn pytest_message_prefers_stderr() {
+        assert_eq!(
+            pytest_message("collected 0 items\n", "ERROR: not found: x\n\n(no match)\n"),
+            Some("ERROR: not found: x\n(no match)".to_string())
+        );
+        assert_eq!(
+            pytest_message("line\nINTERNALERROR> boom\n", ""),
+            Some("line\nINTERNALERROR> boom".to_string())
+        );
+        assert_eq!(pytest_message("", ""), None);
+    }
+
+    /// One unknown node ID must not turn the whole batch into errors.
+    #[tokio::test]
+    async fn unknown_ids_are_reported_alone() {
+        let python = PathBuf::from("python");
+        let pytest_available = AsyncCommand::new(&python)
+            .args(["-m", "pytest", "--version"])
+            .output()
+            .await
+            .is_ok_and(|output| output.status.success());
+        if !pytest_available || std::env::var_os("RPYTEST_FAKE_PYTEST").is_some() {
+            return;
+        }
+
+        let dir = TempDir::new().unwrap();
+        fs::write(
+            dir.path().join("test_example.py"),
+            "import pytest\n\n@pytest.mark.parametrize('x', [1, 2])\ndef test_p(x):\n    assert x == 1\n\ndef test_ok():\n    pass\n",
+        )
+        .unwrap();
+        let executor = PythonExecutor::new(python).with_working_dir(dir.path().to_path_buf());
+        let node_ids: Vec<String> = [
+            "test_example.py::test_p[1]",
+            "test_example.py::test_p[2]",
+            "test_example.py::test_p[3]",
+            "test_example.py::test_ok",
+            "test_example.py::test_missing",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let results = executor.run_tests(&node_ids).await;
+        let outcome = |id: &str| {
+            results
+                .iter()
+                .find(|r| r.node_id == id)
+                .map(|r| (r.outcome.clone(), r.message.clone()))
+                .unwrap()
+        };
+        assert_eq!(results.len(), 5);
+        assert_eq!(outcome("test_example.py::test_p[1]").0, TestOutcome::Passed);
+        assert_eq!(outcome("test_example.py::test_p[2]").0, TestOutcome::Failed);
+        assert_eq!(outcome("test_example.py::test_ok").0, TestOutcome::Passed);
+        for missing in [
+            "test_example.py::test_p[3]",
+            "test_example.py::test_missing",
+        ] {
+            let (result, message) = outcome(missing);
+            assert_eq!(result, TestOutcome::Error);
+            let message = message.unwrap();
+            assert!(message.contains("not found"), "{}", message);
         }
     }
 
