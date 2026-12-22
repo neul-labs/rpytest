@@ -22,7 +22,7 @@ mod verify;
 mod watch;
 
 use cli::args::Cli;
-use cli::output::Output;
+use cli::output::{Output, RunCounts};
 use daemon::DaemonManager;
 
 /// Parse worker count from CLI argument, logging a warning on failure.
@@ -815,6 +815,8 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             failed,
             skipped,
             errors,
+            xfailed,
+            xpassed,
             duration_ms,
             problems,
             report,
@@ -831,10 +833,18 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             output.newline();
             output.failure_report(report.as_deref());
             output.short_summary(&problems);
-            output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            let counts = RunCounts {
+                passed,
+                failed,
+                skipped,
+                errors,
+                xfailed,
+                xpassed,
+            };
+            output.summary(counts, duration_ms as f64 / 1000.0);
 
             // Set exit code based on results
-            if failed > 0 || errors > 0 {
+            if counts.run_failed() {
                 std::process::exit(exit_codes::TESTS_FAILED);
             }
         }
@@ -1175,11 +1185,21 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
             failed,
             skipped,
             errors,
+            xfailed,
+            xpassed,
             duration_ms,
             ..
         } = response
         {
-            output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            let counts = RunCounts {
+                passed,
+                failed,
+                skipped,
+                errors,
+                xfailed,
+                xpassed,
+            };
+            output.summary(counts, duration_ms as f64 / 1000.0);
         }
     }
 
@@ -1273,16 +1293,20 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             failed,
                             skipped,
                             errors,
+                            xfailed,
+                            xpassed,
                             duration_ms,
                             ..
                         }) => {
-                            output.summary(
+                            let counts = RunCounts {
                                 passed,
                                 failed,
                                 skipped,
                                 errors,
-                                duration_ms as f64 / 1000.0,
-                            );
+                                xfailed,
+                                xpassed,
+                            };
+                            output.summary(counts, duration_ms as f64 / 1000.0);
                         }
                         Ok(_) => {}
                         Err(e) => {
@@ -1401,16 +1425,20 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             failed,
                             skipped,
                             errors,
+                            xfailed,
+                            xpassed,
                             duration_ms,
                             ..
                         }) => {
-                            output.summary(
+                            let counts = RunCounts {
                                 passed,
                                 failed,
                                 skipped,
                                 errors,
-                                duration_ms as f64 / 1000.0,
-                            );
+                                xfailed,
+                                xpassed,
+                            };
+                            output.summary(counts, duration_ms as f64 / 1000.0);
                         }
                         Ok(_) => {}
                         Err(e) => {

@@ -126,3 +126,45 @@ async fn failure_report_follows_tb() {
     // `--tb=no` prints no sections at all.
     assert_eq!(run(Some("no")).await, None);
 }
+
+/// xfail and xpass keep their own outcomes, and a strict xfail that passes
+/// fails, as in pytest.
+#[tokio::test]
+async fn xfail_outcomes_follow_pytest() {
+    let python = PathBuf::from("python");
+    if !pytest_available(&python).await {
+        return;
+    }
+
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("test_xfail.py"),
+        "import pytest\n\n@pytest.mark.xfail\ndef test_xfailed():\n    assert False\n\n@pytest.mark.xfail\ndef test_xpassed():\n    pass\n\n@pytest.mark.xfail(strict=True)\ndef test_strict_xpassed():\n    pass\n\ndef test_ok():\n    pass\n",
+    )
+    .unwrap();
+    let executor = PythonExecutor::new(python).with_working_dir(dir.path().to_path_buf());
+    let node_ids: Vec<String> = [
+        "test_xfail.py::test_xfailed",
+        "test_xfail.py::test_xpassed",
+        "test_xfail.py::test_strict_xpassed",
+        "test_xfail.py::test_ok",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let results = executor.run_tests(&node_ids).await;
+    let outcome = |id: &str| {
+        results
+            .iter()
+            .find(|r| r.node_id == id)
+            .map(|r| r.outcome.clone())
+            .unwrap()
+    };
+    assert_eq!(outcome("test_xfail.py::test_xfailed"), TestOutcome::Xfail);
+    assert_eq!(outcome("test_xfail.py::test_xpassed"), TestOutcome::Xpass);
+    assert_eq!(
+        outcome("test_xfail.py::test_strict_xpassed"),
+        TestOutcome::Failed
+    );
+    assert_eq!(outcome("test_xfail.py::test_ok"), TestOutcome::Passed);
+}

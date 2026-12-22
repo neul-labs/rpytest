@@ -166,35 +166,23 @@ impl Output {
     }
 
     /// Print summary statistics.
-    pub fn summary(
-        &self,
-        passed: usize,
-        failed: usize,
-        skipped: usize,
-        errors: usize,
-        duration_secs: f64,
-    ) {
+    pub fn summary(&self, counts: RunCounts, duration_secs: f64) {
         if self.verbosity() >= -1 {
             let _ = self.term.write_line("");
 
-            let parts: Vec<String> = [
-                (passed, "passed", "green"),
-                (failed, "failed", "red"),
-                (skipped, "skipped", "yellow"),
-                (errors, "errors", "red"),
-            ]
-            .iter()
-            .filter(|(count, _, _)| *count > 0)
-            .map(|(count, label, color)| {
-                let styled = match *color {
-                    "green" => style(format!("{} {}", count, label)).green(),
-                    "red" => style(format!("{} {}", count, label)).red(),
-                    "yellow" => style(format!("{} {}", count, label)).yellow(),
-                    _ => style(format!("{} {}", count, label)),
-                };
-                styled.to_string()
-            })
-            .collect();
+            let parts: Vec<String> = counts
+                .parts()
+                .into_iter()
+                .map(|(text, color)| {
+                    let styled = match color {
+                        "green" => style(text).green(),
+                        "red" => style(text).red(),
+                        "yellow" => style(text).yellow(),
+                        _ => style(text),
+                    };
+                    styled.to_string()
+                })
+                .collect();
 
             let summary = if parts.is_empty() {
                 "no tests ran".to_string()
@@ -210,6 +198,44 @@ impl Output {
                 style("===").cyan().bold()
             ));
         }
+    }
+}
+
+/// Outcome counts for the final summary line.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct RunCounts {
+    pub passed: usize,
+    pub failed: usize,
+    pub skipped: usize,
+    pub errors: usize,
+    /// Tests marked xfail that failed, as expected.
+    pub xfailed: usize,
+    /// Tests marked xfail that passed. pytest reports a strict xfail that
+    /// passes as failed, so it is counted in `failed`.
+    pub xpassed: usize,
+}
+
+impl RunCounts {
+    /// Whether the run failed. As in pytest, xfailed and xpassed tests do
+    /// not fail a run.
+    pub fn run_failed(&self) -> bool {
+        self.failed > 0 || self.errors > 0
+    }
+
+    /// The non-zero counts as `("<n> <label>", color)`, in display order.
+    fn parts(&self) -> Vec<(String, &'static str)> {
+        [
+            (self.passed, "passed", "green"),
+            (self.failed, "failed", "red"),
+            (self.skipped, "skipped", "yellow"),
+            (self.xfailed, "xfailed", "yellow"),
+            (self.xpassed, "xpassed", "yellow"),
+            (self.errors, "errors", "red"),
+        ]
+        .into_iter()
+        .filter(|(count, _, _)| *count > 0)
+        .map(|(count, label, color)| (format!("{} {}", count, label), color))
+        .collect()
     }
 }
 
@@ -236,6 +262,66 @@ fn short_summary_lines(problems: &[rpytest_core::protocol::TestResultInfo]) -> V
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summary_text(counts: RunCounts) -> String {
+        counts
+            .parts()
+            .into_iter()
+            .map(|(text, _)| text)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    #[test]
+    fn summary_counts_xfailed_and_xpassed() {
+        let counts = RunCounts {
+            passed: 1,
+            xfailed: 2,
+            xpassed: 1,
+            ..RunCounts::default()
+        };
+        assert_eq!(summary_text(counts), "1 passed, 2 xfailed, 1 xpassed");
+        assert!(!counts.run_failed());
+    }
+
+    #[test]
+    fn summary_puts_xfail_counts_after_skipped() {
+        let counts = RunCounts {
+            passed: 3,
+            failed: 1,
+            skipped: 2,
+            errors: 1,
+            xfailed: 4,
+            xpassed: 1,
+        };
+        assert_eq!(
+            summary_text(counts),
+            "3 passed, 1 failed, 2 skipped, 4 xfailed, 1 xpassed, 1 errors"
+        );
+        assert!(counts.run_failed());
+    }
+
+    #[test]
+    fn summary_leaves_out_zero_counts() {
+        assert_eq!(summary_text(RunCounts::default()), "");
+        let counts = RunCounts {
+            xfailed: 1,
+            ..RunCounts::default()
+        };
+        assert_eq!(summary_text(counts), "1 xfailed");
+        assert!(!counts.run_failed());
+    }
+
+    #[test]
+    fn strict_xpass_fails_the_run() {
+        // pytest reports a strict xfail that passes as failed.
+        let counts = RunCounts {
+            failed: 1,
+            ..RunCounts::default()
+        };
+        assert_eq!(summary_text(counts), "1 failed");
+        assert!(counts.run_failed());
+    }
 
     #[test]
     fn short_summary_names_each_problem_with_its_message() {
