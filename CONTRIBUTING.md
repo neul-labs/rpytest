@@ -2,6 +2,15 @@
 
 Thanks for your interest in contributing. This project is part of an active development portfolio; APIs and behavior may change between releases. Issues and PRs are welcome.
 
+## Finding and claiming work
+
+- Start with the [`good first issue` list](https://github.com/neul-labs/rpytest/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22). Each one names the files involved and has a **Done when** section, so you know when the PR is finished. `help wanted` issues are larger; `agent-ready` ones are precise enough for a coding agent to pick up from the issue alone.
+- Compatibility gaps with pytest make some of the best first issues: if something behaves differently from pytest, open an issue with the command, what pytest does and what rpytest does.
+- **To claim an issue, comment "I'd like to take this".** It is yours for 7 days. If there is no PR or update by then, anyone else may take it. Ask in the issue if you need more time or get stuck.
+- One issue per pull request. Link it with `Fixes #N`, say how you tested it, and run the checks CI runs (listed in `AGENTS.md`) before pushing. Bug fixes need a test that failed before the fix.
+- Small PRs are reviewed quickly. The organization-wide guide is [neul-labs/.github CONTRIBUTING.md](https://github.com/neul-labs/.github/blob/main/CONTRIBUTING.md).
+- Once a PR of yours is merged, you can list yourself in [neul-labs/talent](https://github.com/neul-labs/talent), a directory that links your merged work for people hiring Rust and Python engineers.
+
 ## Reporting issues
 
 When opening an issue, please include:
@@ -56,10 +65,7 @@ The release workflow builds the binaries, creates the GitHub Release with that `
 
 ## Code of conduct
 
-- Be respectful and constructive.
-- Focus on technical merit.
-- Help others learn and improve.
-- Don't tolerate harassment.
+This project follows the [Neul Labs code of conduct](CODE_OF_CONDUCT.md).
 
 ## Questions
 
@@ -76,7 +82,7 @@ For security matters, report privately through [Report a vulnerability](https://
 
 - All open work for this project is on the Neul Labs roadmap board: https://github.com/orgs/neul-labs/projects/1
 - `good first issue` marks small, self-contained tasks; `help wanted` marks work the maintainers would welcome; `agent-ready` marks issues that name the files involved and have "Done when" criteria, so a coding agent can pick them up.
-- Comment on an issue to claim it before you start.
+- Comment "I'd like to take this" on an issue to claim it; the claim lapses after 7 days without a PR or update.
 - `AGENTS.md` in this repository lists the build, test and lint commands and the project layout.
 - Ask questions in this repository's Discussions (Q&A category).
 - If you'd like ongoing guidance while contributing, see the [Open Source Mentorship Programme](https://github.com/orgs/neul-labs/discussions/1).

@@ -179,6 +179,8 @@ Full documentation at [docs.neullabs.com/rpytest](https://docs.neullabs.com/rpyt
 
 ## Contributing
 
+New contributors are welcome. Pick a [good first issue](https://github.com/neul-labs/rpytest/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), comment "I'd like to take this", and see [CONTRIBUTING.md](CONTRIBUTING.md) for how to build, test and open a PR.
+
 Contributions welcome!
 
 ```bash
