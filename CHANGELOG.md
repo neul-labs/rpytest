@@ -8,6 +8,11 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Added
+
+- `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
+  they were not marked (#144)
+
 ### Fixed
 
 - A daemon started by the CLI writes its output to `rpytest.log` in the

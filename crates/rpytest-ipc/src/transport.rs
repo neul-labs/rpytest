@@ -261,6 +261,7 @@ mod tests {
             maxfail: None,
             junit_dir: None,
             tb: None,
+            runxfail: false,
         };
         assert_eq!(reply_timeout(&run), None);
         let collect = Request::Collect {

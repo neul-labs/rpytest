@@ -75,6 +75,10 @@ pub struct Cli {
     )]
     pub tb: Option<String>,
 
+    /// Report xfail-marked tests as if they were not marked.
+    #[arg(long = "runxfail")]
+    pub runxfail: bool,
+
     /// Don't show the pytest header.
     #[arg(long = "no-header")]
     pub no_header: bool,
@@ -474,6 +478,15 @@ mod tests {
     fn parse_tb_style() {
         let cli = Cli::try_parse_from(["rpytest", "--tb=short"]).unwrap();
         assert_eq!(cli.tb, Some("short".to_string()));
+    }
+
+    #[test]
+    fn parse_runxfail() {
+        let cli = Cli::try_parse_from(["rpytest", "--runxfail"]).unwrap();
+        assert!(cli.runxfail);
+        assert!(cli.unimplemented_flags().is_empty());
+        let cli = Cli::try_parse_from(["rpytest"]).unwrap();
+        assert!(!cli.runxfail);
     }
 
     #[test]

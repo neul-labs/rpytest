@@ -805,6 +805,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             maxfail: cli.effective_maxfail(),
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
             tb: cli.tb.clone(),
+            runxfail: cli.runxfail,
         })
         .await?;
 
@@ -1167,6 +1168,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 maxfail: cli.effective_maxfail(),
                 junit_dir: None,
                 tb: cli.tb.clone(),
+                runxfail: cli.runxfail,
             })
             .await?;
 
@@ -1264,6 +1266,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
                             tb: cli.tb.clone(),
+                            runxfail: cli.runxfail,
                         })
                         .await;
 
@@ -1392,6 +1395,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             maxfail: cli.effective_maxfail(),
                             junit_dir: None,
                             tb: cli.tb.clone(),
+                            runxfail: cli.runxfail,
                         })
                         .await;
 

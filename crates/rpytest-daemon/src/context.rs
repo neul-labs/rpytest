@@ -400,7 +400,7 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
     ) -> Result<RunSummary> {
-        self.run_tests_with_junit(node_ids, workers, maxfail, None, None)
+        self.run_tests_with_junit(node_ids, workers, maxfail, None, None, false)
             .await
     }
 
@@ -411,6 +411,7 @@ impl RepoContext {
         maxfail: Option<u32>,
         junit_dir: Option<PathBuf>,
         tb: Option<String>,
+        runxfail: bool,
     ) -> Result<RunSummary> {
         self.total_runs += 1;
 
@@ -420,9 +421,7 @@ impl RepoContext {
         config.maxfail = maxfail;
         let report_skips = junit_dir.is_some();
         config.junit_dir = junit_dir;
-        if let Some(style) = tb {
-            config.extra_args.push(format!("--tb={}", style));
-        }
+        config.extra_args = pytest_extra_args(tb, runxfail);
         {
             let mut executor = self.executor.lock();
             executor.configure(config);
@@ -636,5 +635,39 @@ impl RepoContext {
     /// Get the current execution mode.
     pub fn execution_mode(&self) -> ExecutionMode {
         self.execution_state.current_mode()
+    }
+}
+
+/// Arguments the request adds to pytest's command line, for every execution mode.
+fn pytest_extra_args(tb: Option<String>, runxfail: bool) -> Vec<String> {
+    let mut extra_args = Vec::new();
+    if let Some(style) = tb {
+        extra_args.push(format!("--tb={}", style));
+    }
+    if runxfail {
+        extra_args.push("--runxfail".to_string());
+    }
+    extra_args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runxfail_is_added_to_pytest_args() {
+        assert!(pytest_extra_args(None, false).is_empty());
+        assert_eq!(
+            pytest_extra_args(None, true),
+            vec!["--runxfail".to_string()]
+        );
+        assert_eq!(
+            pytest_extra_args(Some("short".to_string()), true),
+            vec!["--tb=short".to_string(), "--runxfail".to_string()]
+        );
+        assert_eq!(
+            pytest_extra_args(Some("line".to_string()), false),
+            vec!["--tb=line".to_string()]
+        );
     }
 }
