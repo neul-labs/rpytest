@@ -38,24 +38,26 @@ rpytest --tb=short                # Traceback style
 
 # Execution
 rpytest -x                        # Stop on first failure
-rpytest --lf                      # Last failed
-rpytest --ff                      # Failed first
 rpytest -n 4                      # Parallel workers
 
 # Collection
 rpytest --collect-only            # List tests
 rpytest --co                      # Short form
-
-# Configuration
-rpytest -c pytest.ini             # Config file
-rpytest -o "key=value"            # Override option
 ```
+
+Planned (accepted, not yet implemented):
+
+- `--lf` — last failed
+- `--ff` — failed first
+- `-c` — config file
+- `-o` — override option
+- `--shard` / `--total-shards` — sharding
 
 ### Unsupported/Different Flags
 
 | Flag | Status | Alternative |
 |------|--------|-------------|
-| `--dist` | Not needed | Use `--shard` |
+| `--dist` | Not needed | Sharding is not yet implemented |
 | `--boxed` | Not supported | Default isolation |
 | `--forked` | Not supported | Use subprocess workers |
 | `--cov` | Plugin-based | Use pytest directly |

@@ -180,6 +180,8 @@ rpytest -m "(smoke or unit) and not flaky"
 
 ### Failed First (--ff)
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Run tests that failed in the last run first, then the rest:
 
 ```bash
@@ -188,6 +190,8 @@ rpytest --ff
 
 ### Last Failed Only (--lf)
 
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
+
 Run only tests that failed in the last run:
 
 ```bash
@@ -195,6 +199,8 @@ rpytest --lf
 ```
 
 ### New First (--nf)
+
+> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
 
 Run new tests (not in cache) first:
 

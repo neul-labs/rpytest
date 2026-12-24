@@ -1,5 +1,7 @@
 # Sharding
 
+> **Not yet implemented.** rpytest accepts these options and prints a warning on stderr, but does not act on them yet.
+
 Sharding distributes tests across multiple CI runners for faster parallel execution.
 
 ## Basic Usage
