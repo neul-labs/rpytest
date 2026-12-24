@@ -411,6 +411,7 @@ impl RepoContext {
         maxfail: Option<u32>,
         junit_dir: Option<PathBuf>,
         tb: Option<String>,
+        plugins: Vec<String>,
     ) -> Result<RunSummary> {
         self.total_runs += 1;
 
@@ -422,6 +423,10 @@ impl RepoContext {
         config.junit_dir = junit_dir;
         if let Some(style) = tb {
             config.extra_args.push(format!("--tb={}", style));
+        }
+        for plugin in plugins {
+            config.extra_args.push("-p".to_string());
+            config.extra_args.push(plugin);
         }
         {
             let mut executor = self.executor.lock();

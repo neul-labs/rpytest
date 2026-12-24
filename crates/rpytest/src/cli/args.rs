@@ -281,7 +281,7 @@ impl Cli {
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 24] = [
+        let checks: [(&'static str, bool); 23] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
@@ -290,7 +290,6 @@ impl Cli {
             ("--ignore", !self.ignore.is_empty()),
             ("--ignore-glob", !self.ignore_glob.is_empty()),
             ("--override-ini", !self.override_ini.is_empty()),
-            ("-p", !self.plugins.is_empty()),
             ("--durations", self.durations.is_some()),
             ("--durations-min", self.durations_min.is_some()),
             ("--capture", self.capture.is_some()),

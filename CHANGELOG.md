@@ -48,6 +48,7 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 ## [0.1.3] - 2026-12-18
 
 ### Added
+- Forward `-p` plugin options to pytest.
 
 - JUnit XML reports (`--junitxml`) for isolated and parallel runs; worker
   results are merged into one report that keeps case names, failure details

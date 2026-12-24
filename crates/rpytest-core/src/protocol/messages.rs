@@ -67,6 +67,9 @@ pub enum Request {
         /// pytest's `--tb` style; `None` leaves pytest's default or `addopts`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tb: Option<String>,
+        /// Early plugin load options (`-p VALUE`).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        plugins: Vec<String>,
     },
 
     /// List tests matching filters (without running).
@@ -534,6 +537,7 @@ mod tests {
                 maxfail: Some(1),
                 junit_dir: None,
                 tb: Some("short".to_string()),
+                plugins: vec!["no:randomly".to_string()],
             },
             Request::List {
                 context_id: "ctx-123".to_string(),
