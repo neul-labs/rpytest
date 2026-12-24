@@ -43,7 +43,7 @@ CI tests on stable and on Rust 1.75 (the `rust-version` in `Cargo.toml`), so avo
 ## Conventions
 
 - rpytest is meant to be a drop-in for pytest. Flags, node IDs, outcomes and exit codes should match pytest; when they cannot yet, say so in `documentation/docs/guide/cli.md`.
-- Current exit codes in `crates/rpytest/src/main.rs`: 0 all passed, 1 test failures or errors, 2 the daemon returned an error, 3 unexpected daemon response.
+- Current exit codes are defined in `crates/rpytest/src/exit_codes.rs`: 0 all passed, 1 test failures, 2 interrupted, 3 internal error, 4 usage error, 5 no tests collected. Test-only `RPYTEST_FAKE_PYTEST` overrides the pytest binary.
 - Some documented flags are parsed but not yet implemented (see the issues on the board). Do not add new flags to `args.rs` without wiring them up.
 - Add unit tests next to the code in a `#[cfg(test)] mod tests` block; end-to-end tests go in `crates/rpytest/tests/`.
 

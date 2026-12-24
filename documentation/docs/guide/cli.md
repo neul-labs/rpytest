@@ -550,6 +550,6 @@ rpytest uses pytest's exit codes where the meaning is the same.
 | Variable | Description |
 |----------|-------------|
 | `VIRTUAL_ENV` | Virtual environment path |
-| `PYTHON` | Python interpreter path |
 | `XDG_RUNTIME_DIR` | Runtime directory for socket |
-| `RPYTEST_LOG` | Log level (debug, info, warn) |
+| `RUST_LOG` | Log level, e.g. `RUST_LOG=rpytest=debug` |
+| `PYTEST_ADDOPTS` | Additional pytest options |
