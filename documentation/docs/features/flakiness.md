@@ -1,5 +1,7 @@
 # Flakiness Detection
 
+> **Not yet implemented.** rpytest accepts these options and prints a warning on stderr, but does not act on them yet.
+
 rpytest automatically tracks test reliability and can detect and handle flaky tests.
 
 ## What is a Flaky Test?
