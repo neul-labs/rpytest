@@ -32,7 +32,7 @@ rpytest-ipc = { version = "0.1.3", path = "../rpytest-ipc" }
 
 # PyO3 for embedded Python execution (optional)
 # Uses abi3 stable ABI for Python 3.8+ compatibility
-pyo3 = { version = "0.22", features = ["auto-initialize", "abi3-py38"], optional = true }
+pyo3 = { version = "0.29", features = ["auto-initialize", "abi3-py38"], optional = true }
 
 # Performance - custom allocator
 mimalloc = { version = "0.1", default-features = false }
@@ -68,24 +68,24 @@ rustpython-ast = "0.4.0"
 rayon = "1"
 
 # Filesystem
-walkdir = "2"
-notify = "7"
+walkdir = "3"
+notify = "9"
 
 # Hashing
 sha256 = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 
 # Concurrency
-parking_lot = "0.12"
+parking_lot = "0.13"
 
 # Utilities
-thiserror = "1"
+thiserror = "2"
 anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 humantime = "2"
-dirs = "5"
+dirs = "7"
 clap = { version = "4", features = ["derive"] }
 ctrlc = "3"
 
@@ -94,7 +94,7 @@ uuid = { version = "1", features = ["v4"] }
 
 [build-dependencies]
 # PyO3 build config for conditional compilation
-pyo3-build-config = "0.22"
+pyo3-build-config = "0.29"
 
 [dev-dependencies]
 tempfile = "3"
