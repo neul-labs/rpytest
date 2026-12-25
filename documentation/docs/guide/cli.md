@@ -103,6 +103,15 @@ Run new tests first, then the rest.
 rpytest --nf
 ```
 
+### `--runxfail`
+
+Report tests marked `xfail` as if they were not marked, as pytest does. Use it
+to check whether an xfail is still needed.
+
+```bash
+rpytest --runxfail
+```
+
 ## Output Control
 
 ### `-v`, `--verbose`

@@ -67,6 +67,9 @@ pub enum Request {
         /// pytest's `--tb` style; `None` leaves pytest's default or `addopts`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tb: Option<String>,
+        /// pytest's `--runxfail`; `false` leaves xfail marks in place.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        runxfail: bool,
     },
 
     /// List tests matching filters (without running).
@@ -515,6 +518,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn run_without_runxfail_decodes_as_false() {
+        // A request from an older CLI has no runxfail field.
+        let old = serde_json::json!({
+            "type": "run",
+            "context_id": "ctx-123",
+            "node_ids": ["test_foo.py::test_bar"],
+            "workers": null,
+            "maxfail": null
+        });
+        let decoded: Request = serde_json::from_value(old).unwrap();
+        match decoded {
+            Request::Run { runxfail, .. } => assert!(!runxfail),
+            other => panic!("expected Run, got {:?}", other),
+        }
+
+        let off = Request::Run {
+            context_id: "ctx-123".to_string(),
+            node_ids: vec![],
+            workers: None,
+            maxfail: None,
+            junit_dir: None,
+            tb: None,
+            runxfail: false,
+        };
+        let encoded = rmp_serde::to_vec_named(&off).unwrap();
+        let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
+        assert!(value.get("runxfail").is_none());
+    }
+
+    #[test]
     fn request_roundtrip() {
         let requests = vec![
             Request::InitContext {
@@ -534,6 +567,7 @@ mod tests {
                 maxfail: Some(1),
                 junit_dir: None,
                 tb: Some("short".to_string()),
+                runxfail: true,
             },
             Request::List {
                 context_id: "ctx-123".to_string(),
