@@ -144,6 +144,12 @@ pub struct RunSummary {
     pub failed: usize,
     pub skipped: usize,
     pub errors: usize,
+    /// Tests marked xfail that failed, as expected.
+    #[serde(default)]
+    pub xfailed: usize,
+    /// Tests marked xfail that passed (a strict xfail that passes is failed).
+    #[serde(default)]
+    pub xpassed: usize,
     pub duration_ms: u64,
     /// Failed and errored tests, in run order.
     #[serde(default)]

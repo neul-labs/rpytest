@@ -409,6 +409,8 @@ impl DaemonServer {
                             failed: summary.failed,
                             skipped: summary.skipped,
                             errors: summary.errors,
+                            xfailed: summary.xfailed,
+                            xpassed: summary.xpassed,
                             duration_ms: summary.duration_ms,
                             problems: summary
                                 .problems

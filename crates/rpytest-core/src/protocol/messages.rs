@@ -281,6 +281,13 @@ pub enum Response {
         skipped: usize,
         /// Tests errored.
         errors: usize,
+        /// Tests marked xfail that failed, as expected.
+        #[serde(default)]
+        xfailed: usize,
+        /// Tests marked xfail that passed. A strict xfail that passes is
+        /// counted in `failed` instead, as pytest does.
+        #[serde(default)]
+        xpassed: usize,
         /// Total duration in milliseconds.
         duration_ms: u64,
         /// Failed and errored tests, with pytest's message when there is one.
@@ -636,6 +643,8 @@ mod tests {
                 failed: 1,
                 skipped: 1,
                 errors: 0,
+                xfailed: 2,
+                xpassed: 1,
                 duration_ms: 5000,
                 problems: vec![TestResultInfo {
                     node_id: "test.py::test_bad".to_string(),
@@ -674,6 +683,34 @@ mod tests {
             let encoded = rmp_serde::to_vec_named(&resp).unwrap();
             let decoded: Response = rmp_serde::from_slice(&encoded).unwrap();
             assert_eq!(resp, decoded);
+        }
+    }
+
+    /// A daemon from before xfailed and xpassed were sent still decodes.
+    #[test]
+    fn run_complete_without_xfail_counts_decodes() {
+        let old = serde_json::json!({
+            "type": "run_complete",
+            "total": 3,
+            "passed": 2,
+            "failed": 1,
+            "skipped": 0,
+            "errors": 0,
+            "duration_ms": 10,
+        });
+        let encoded = rmp_serde::to_vec_named(&old).unwrap();
+        let decoded: Response = rmp_serde::from_slice(&encoded).unwrap();
+        match decoded {
+            Response::RunComplete {
+                passed,
+                failed,
+                xfailed,
+                xpassed,
+                ..
+            } => {
+                assert_eq!((passed, failed, xfailed, xpassed), (2, 1, 0, 0));
+            }
+            other => panic!("Unexpected response: {:?}", other),
         }
     }
 }
