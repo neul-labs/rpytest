@@ -79,6 +79,7 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
   parametrization IDs are collected as pytest names them (#20)
 
 ### Changed
+- Docs list the environment variables rpytest actually reads.
 - Docs no longer present --lf, --ff, -c, -o, sharding or reruns as implemented.
 
 - Python 3.10 or newer is required; Python 3.9 is end of life
