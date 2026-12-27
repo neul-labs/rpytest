@@ -117,6 +117,10 @@ pub struct Cli {
     #[arg(short = 'o', long = "override-ini", value_name = "OPTION=VALUE")]
     pub override_ini: Vec<String>,
 
+    /// Set warning filters (same syntax as Python's -W option).
+    #[arg(short = 'W', long = "pythonwarnings", value_name = "ARG")]
+    pub pythonwarnings: Vec<String>,
+
     // === Plugins ===
     /// Early-load a plugin module.
     #[arg(short = 'p', value_name = "PLUGIN")]
@@ -496,6 +500,22 @@ mod tests {
 
         let cli = Cli::try_parse_from(["rpytest", "--machine"]).unwrap();
         assert!(cli.json);
+    }
+
+    #[test]
+    fn parse_pythonwarnings() {
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "-W",
+            "error::DeprecationWarning",
+            "--pythonwarnings=ignore::UserWarning",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.pythonwarnings,
+            vec!["error::DeprecationWarning", "ignore::UserWarning"]
+        );
+        assert!(cli.unimplemented_flags().is_empty());
     }
 
     #[test]

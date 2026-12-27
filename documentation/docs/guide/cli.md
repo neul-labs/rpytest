@@ -112,6 +112,15 @@ to check whether an xfail is still needed.
 rpytest --runxfail
 ```
 
+### `-W`, `--pythonwarnings` ARG
+
+Set warning filters using Python's `-W` syntax. Can be repeated; each value is
+forwarded to pytest.
+
+```bash
+rpytest -W error::DeprecationWarning -W ignore::UserWarning
+```
+
 ## Output Control
 
 ### `-v`, `--verbose`

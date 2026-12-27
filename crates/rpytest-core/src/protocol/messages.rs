@@ -70,6 +70,9 @@ pub enum Request {
         /// pytest's `--runxfail`; `false` leaves xfail marks in place.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         runxfail: bool,
+        /// Repeatable pytest `-W`/`--pythonwarnings` filter specs.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pythonwarnings: Vec<String>,
     },
 
     /// List tests matching filters (without running).
@@ -544,10 +547,28 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            pythonwarnings: vec![],
         };
         let encoded = rmp_serde::to_vec_named(&off).unwrap();
         let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
         assert!(value.get("runxfail").is_none());
+        assert!(value.get("pythonwarnings").is_none());
+    }
+
+    #[test]
+    fn run_without_pythonwarnings_decodes_as_empty() {
+        let old = serde_json::json!({
+            "type": "run",
+            "context_id": "ctx-123",
+            "node_ids": ["test_foo.py::test_bar"],
+            "workers": null,
+            "maxfail": null
+        });
+        let decoded: Request = serde_json::from_value(old).unwrap();
+        match decoded {
+            Request::Run { pythonwarnings, .. } => assert!(pythonwarnings.is_empty()),
+            other => panic!("expected Run, got {:?}", other),
+        }
     }
 
     #[test]
@@ -571,6 +592,10 @@ mod tests {
                 junit_dir: None,
                 tb: Some("short".to_string()),
                 runxfail: true,
+                pythonwarnings: vec![
+                    "error::DeprecationWarning".to_string(),
+                    "ignore::UserWarning".to_string(),
+                ],
             },
             Request::List {
                 context_id: "ctx-123".to_string(),
