@@ -70,6 +70,9 @@ pub enum Request {
         /// pytest's `--runxfail`; `false` leaves xfail marks in place.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         runxfail: bool,
+        /// pytest ini overrides (`-o key=value`), in order.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        override_ini: Vec<String>,
     },
 
     /// List tests matching filters (without running).
@@ -541,6 +544,7 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            override_ini: vec![],
         };
         let encoded = rmp_serde::to_vec_named(&off).unwrap();
         let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
@@ -568,6 +572,7 @@ mod tests {
                 junit_dir: None,
                 tb: Some("short".to_string()),
                 runxfail: true,
+                override_ini: vec!["addopts=-v".to_string()],
             },
             Request::List {
                 context_id: "ctx-123".to_string(),

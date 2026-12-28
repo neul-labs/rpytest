@@ -268,8 +268,6 @@ rpytest --rootdir=/path/to/project
 
 ### `-o`, `--override-ini` OPTION=VALUE
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
 Override ini configuration option.
 
 ```bash
