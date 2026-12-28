@@ -50,6 +50,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
   executor is now the opt-in `embedded-python` feature, and builds with it
   set an rpath to the interpreter's library directory on Linux (#59)
 
+### Changed
+
+- Docs list the environment variables rpytest actually reads.
+
 ## [0.1.3] - 2026-12-18
 
 ### Added
