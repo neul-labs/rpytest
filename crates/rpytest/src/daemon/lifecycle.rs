@@ -44,7 +44,7 @@ impl Default for LifecycleConfig {
             .unwrap_or_else(std::env::temp_dir);
 
         Self {
-            socket_path: runtime_path.join("rpytest.sock"),
+            socket_path: rpytest_ipc::default_socket_path(),
             pid_file: runtime_path.join("rpytest.pid"),
             log_file: runtime_path.join("rpytest.log"),
             max_restarts: 3,
@@ -1086,5 +1086,26 @@ mod tests {
         let result = cleaner.cleanup().unwrap();
         assert_eq!(result.removed, 1);
         assert!(!ctx_dir.exists());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn default_socket_path_matches_ipc_default() {
+        let original = std::env::var_os("XDG_RUNTIME_DIR");
+        std::env::remove_var("XDG_RUNTIME_DIR");
+        assert_eq!(
+            LifecycleConfig::default().socket_path,
+            rpytest_ipc::default_socket_path()
+        );
+
+        std::env::set_var("XDG_RUNTIME_DIR", "/tmp/rpytest-test-xdg");
+        assert_eq!(
+            LifecycleConfig::default().socket_path,
+            rpytest_ipc::default_socket_path()
+        );
+
+        match original {
+            Some(value) => std::env::set_var("XDG_RUNTIME_DIR", value),
+            None => std::env::remove_var("XDG_RUNTIME_DIR"),
+        }
     }
 }
