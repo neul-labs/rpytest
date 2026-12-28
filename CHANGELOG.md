@@ -12,6 +12,7 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
   they were not marked (#144)
+- `-q` hides the header and prints a plain summary line, like `pytest -q`.
 
 ### Fixed
 

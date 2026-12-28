@@ -29,7 +29,7 @@ impl Output {
 
     /// Print a header line.
     pub fn header(&self, msg: &str) {
-        if self.verbosity() >= -1 {
+        if self.verbosity() >= 0 {
             let _ = self.term.write_line(&format!(
                 "{} {}",
                 style("===").cyan().bold(),
@@ -175,41 +175,65 @@ impl Output {
         duration_secs: f64,
     ) {
         if self.verbosity() >= -1 {
-            let _ = self.term.write_line("");
-
-            let parts: Vec<String> = [
-                (passed, "passed", "green"),
-                (failed, "failed", "red"),
-                (skipped, "skipped", "yellow"),
-                (errors, "errors", "red"),
-            ]
-            .iter()
-            .filter(|(count, _, _)| *count > 0)
-            .map(|(count, label, color)| {
-                let styled = match *color {
-                    "green" => style(format!("{} {}", count, label)).green(),
-                    "red" => style(format!("{} {}", count, label)).red(),
-                    "yellow" => style(format!("{} {}", count, label)).yellow(),
-                    _ => style(format!("{} {}", count, label)),
-                };
-                styled.to_string()
-            })
-            .collect();
-
-            let summary = if parts.is_empty() {
-                "no tests ran".to_string()
-            } else {
-                parts.join(", ")
-            };
-
-            let _ = self.term.write_line(&format!(
-                "{} {} in {:.2}s {}",
-                style("===").cyan().bold(),
-                summary,
+            if self.verbosity() >= 0 {
+                let _ = self.term.write_line("");
+            }
+            let line = format_summary(
+                passed,
+                failed,
+                skipped,
+                errors,
                 duration_secs,
-                style("===").cyan().bold()
-            ));
+                self.verbosity() >= 0,
+            );
+            let _ = self.term.write_line(&line);
         }
+    }
+}
+
+fn format_summary(
+    passed: usize,
+    failed: usize,
+    skipped: usize,
+    errors: usize,
+    duration_secs: f64,
+    decorated: bool,
+) -> String {
+    let parts: Vec<String> = [
+        (passed, "passed", "green"),
+        (failed, "failed", "red"),
+        (skipped, "skipped", "yellow"),
+        (errors, "errors", "red"),
+    ]
+    .iter()
+    .filter(|(count, _, _)| *count > 0)
+    .map(|(count, label, color)| {
+        let styled = match *color {
+            "green" => style(format!("{} {}", count, label)).green(),
+            "red" => style(format!("{} {}", count, label)).red(),
+            "yellow" => style(format!("{} {}", count, label)).yellow(),
+            _ => style(format!("{} {}", count, label)),
+        };
+        styled.to_string()
+    })
+    .collect();
+
+    let summary = if parts.is_empty() {
+        "no tests ran".to_string()
+    } else {
+        parts.join(", ")
+    };
+
+    if decorated {
+        format!(
+            "{} {} in {:.2}s {}",
+            style("===").cyan().bold(),
+            summary,
+            duration_secs,
+            style("===").cyan().bold()
+        )
+    } else {
+        format!("{} in {:.2}s", summary, duration_secs)
     }
 }
 
@@ -302,5 +326,17 @@ mod tests {
 
         let output = Output::new(3, 3);
         assert_eq!(output.verbosity(), 0);
+    }
+    #[test]
+    fn summary_text_default_and_quiet() {
+        let default_line = format_summary(3, 0, 0, 0, 0.12, true);
+        assert!(default_line.contains("3 passed"));
+        assert!(default_line.contains("0.12s"));
+        assert!(default_line.contains("==="));
+
+        let quiet_line = format_summary(3, 0, 0, 0, 0.12, false);
+        assert!(quiet_line.contains("3 passed"));
+        assert!(quiet_line.contains("0.12s"));
+        assert!(!quiet_line.contains("==="));
     }
 }
