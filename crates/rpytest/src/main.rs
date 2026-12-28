@@ -211,6 +211,7 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
     // Collect tests (force collection for collect-only mode)
     output.info("Collecting tests...");
+    let collect_started = std::time::Instant::now();
     let collect_response = client
         .send(&Request::Collect {
             context_id: context_id.clone(),
@@ -264,10 +265,22 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 filtered_ids.len(),
                 cli.paths
             );
-            output.info(&format!("Collected {} tests:", filtered_ids.len()));
+            let elapsed = collect_started.elapsed().as_secs_f64();
             for node_id in &filtered_ids {
-                println!("  {}", node_id);
+                println!("{}", node_id);
             }
+            println!();
+            let noun = if filtered_ids.len() == 1 {
+                "test"
+            } else {
+                "tests"
+            };
+            println!(
+                "{} {} collected in {:.2}s",
+                filtered_ids.len(),
+                noun,
+                elapsed
+            );
         }
         Response::Error { code, message } => {
             output.error(&format!("Failed to list tests: {:?} - {}", code, message));
