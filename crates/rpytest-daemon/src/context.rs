@@ -400,7 +400,7 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
     ) -> Result<RunSummary> {
-        self.run_tests_with_junit(node_ids, workers, maxfail, None, None, false)
+        self.run_tests_with_junit(node_ids, workers, maxfail, None, None, false, Vec::new())
             .await
     }
 
@@ -412,6 +412,7 @@ impl RepoContext {
         junit_dir: Option<PathBuf>,
         tb: Option<String>,
         runxfail: bool,
+        pythonwarnings: Vec<String>,
     ) -> Result<RunSummary> {
         self.total_runs += 1;
 
@@ -421,7 +422,7 @@ impl RepoContext {
         config.maxfail = maxfail;
         let report_skips = junit_dir.is_some();
         config.junit_dir = junit_dir;
-        config.extra_args = pytest_extra_args(tb, runxfail);
+        config.extra_args = pytest_extra_args(tb, runxfail, &pythonwarnings);
         {
             let mut executor = self.executor.lock();
             executor.configure(config);
@@ -639,13 +640,16 @@ impl RepoContext {
 }
 
 /// Arguments the request adds to pytest's command line, for every execution mode.
-fn pytest_extra_args(tb: Option<String>, runxfail: bool) -> Vec<String> {
+fn pytest_extra_args(tb: Option<String>, runxfail: bool, pythonwarnings: &[String]) -> Vec<String> {
     let mut extra_args = Vec::new();
     if let Some(style) = tb {
         extra_args.push(format!("--tb={}", style));
     }
     if runxfail {
         extra_args.push("--runxfail".to_string());
+    }
+    for filter in pythonwarnings {
+        extra_args.push(format!("-W{}", filter));
     }
     extra_args
 }
@@ -656,18 +660,33 @@ mod tests {
 
     #[test]
     fn runxfail_is_added_to_pytest_args() {
-        assert!(pytest_extra_args(None, false).is_empty());
+        assert!(pytest_extra_args(None, false, &[]).is_empty());
         assert_eq!(
-            pytest_extra_args(None, true),
+            pytest_extra_args(None, true, &[]),
             vec!["--runxfail".to_string()]
         );
         assert_eq!(
-            pytest_extra_args(Some("short".to_string()), true),
+            pytest_extra_args(Some("short".to_string()), true, &[]),
             vec!["--tb=short".to_string(), "--runxfail".to_string()]
         );
         assert_eq!(
-            pytest_extra_args(Some("line".to_string()), false),
+            pytest_extra_args(Some("line".to_string()), false, &[]),
             vec!["--tb=line".to_string()]
+        );
+    }
+
+    #[test]
+    fn pythonwarnings_are_added_to_pytest_args() {
+        let filters = vec![
+            "error::DeprecationWarning".to_string(),
+            "ignore::UserWarning".to_string(),
+        ];
+        assert_eq!(
+            pytest_extra_args(None, false, &filters),
+            vec![
+                "-Werror::DeprecationWarning".to_string(),
+                "-Wignore::UserWarning".to_string()
+            ]
         );
     }
 }

@@ -388,6 +388,7 @@ impl DaemonServer {
                 junit_dir,
                 tb,
                 runxfail,
+                pythonwarnings,
             } => {
                 // Get the Arc, then release the map lock before locking the context
                 // This prevents the race condition where context was removed/reinserted
@@ -399,7 +400,15 @@ impl DaemonServer {
                 if let Some(context_arc) = context_arc {
                     let mut context = context_arc.lock().await;
                     let run_result = context
-                        .run_tests_with_junit(&node_ids, workers, maxfail, junit_dir, tb, runxfail)
+                        .run_tests_with_junit(
+                            &node_ids,
+                            workers,
+                            maxfail,
+                            junit_dir,
+                            tb,
+                            runxfail,
+                            pythonwarnings,
+                        )
                         .await;
 
                     match run_result {
@@ -658,6 +667,7 @@ mod tests {
                     junit_dir: None,
                     tb: None,
                     runxfail: false,
+                    pythonwarnings: vec![],
                 },
                 &storage,
                 &contexts,

@@ -79,6 +79,10 @@ pub struct Cli {
     #[arg(long = "runxfail")]
     pub runxfail: bool,
 
+    /// Warning filter passed to pytest (-W), repeatable.
+    #[arg(short = 'W', long = "pythonwarnings", value_name = "FILTER")]
+    pub pythonwarnings: Vec<String>,
+
     /// Don't show the pytest header.
     #[arg(long = "no-header")]
     pub no_header: bool,
@@ -478,6 +482,22 @@ mod tests {
     fn parse_tb_style() {
         let cli = Cli::try_parse_from(["rpytest", "--tb=short"]).unwrap();
         assert_eq!(cli.tb, Some("short".to_string()));
+    }
+
+    #[test]
+    fn cli_pythonwarnings_is_repeatable() {
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "-W",
+            "error",
+            "--pythonwarnings",
+            "ignore::UserWarning",
+        ])
+        .unwrap();
+        assert_eq!(
+            cli.pythonwarnings,
+            vec!["error".to_string(), "ignore::UserWarning".to_string()]
+        );
     }
 
     #[test]
