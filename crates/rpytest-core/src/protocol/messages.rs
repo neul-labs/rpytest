@@ -70,6 +70,9 @@ pub enum Request {
         /// pytest's `--runxfail`; `false` leaves xfail marks in place.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         runxfail: bool,
+        /// pytest's `--strict-markers`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        strict_markers: bool,
     },
 
     /// List tests matching filters (without running).
@@ -541,6 +544,7 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            strict_markers: false,
         };
         let encoded = rmp_serde::to_vec_named(&off).unwrap();
         let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
@@ -568,6 +572,7 @@ mod tests {
                 junit_dir: None,
                 tb: Some("short".to_string()),
                 runxfail: true,
+                strict_markers: true,
             },
             Request::List {
                 context_id: "ctx-123".to_string(),

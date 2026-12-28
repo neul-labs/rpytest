@@ -79,6 +79,10 @@ pub struct Cli {
     #[arg(long = "runxfail")]
     pub runxfail: bool,
 
+    /// Treat unregistered pytest markers as errors.
+    #[arg(long = "strict-markers")]
+    pub strict_markers: bool,
+
     /// Don't show the pytest header.
     #[arg(long = "no-header")]
     pub no_header: bool,
