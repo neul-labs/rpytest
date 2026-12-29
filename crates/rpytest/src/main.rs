@@ -806,6 +806,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
             tb: cli.tb.clone(),
             runxfail: cli.runxfail,
+            strict_markers: cli.strict_markers,
         })
         .await?;
 
@@ -1169,6 +1170,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 junit_dir: None,
                 tb: cli.tb.clone(),
                 runxfail: cli.runxfail,
+                strict_markers: cli.strict_markers,
             })
             .await?;
 
@@ -1267,6 +1269,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            strict_markers: cli.strict_markers,
                         })
                         .await;
 
@@ -1396,6 +1399,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            strict_markers: cli.strict_markers,
                         })
                         .await;
 
