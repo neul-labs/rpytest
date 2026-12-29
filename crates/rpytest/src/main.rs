@@ -43,6 +43,31 @@ fn parse_workers(cli_workers: &Option<String>) -> Option<u32> {
     }
 }
 
+/// Data needed to print a completed pytest run.
+struct RunSummary<'a> {
+    passed: usize,
+    failed: usize,
+    skipped: usize,
+    errors: usize,
+    duration_ms: u64,
+    report: Option<&'a str>,
+    problems: &'a [rpytest_core::protocol::TestResultInfo],
+}
+
+/// Print pytest's failure details and the aggregate run summary consistently.
+fn print_run_summary(output: &Output, result: RunSummary<'_>) {
+    output.newline();
+    output.failure_report(result.report);
+    output.short_summary(result.problems);
+    output.summary(
+        result.passed,
+        result.failed,
+        result.skipped,
+        result.errors,
+        result.duration_ms as f64 / 1000.0,
+    );
+}
+
 /// Log level for the CLI's own log lines: warnings by default, INFO with -v
 /// and debug with -vv. RUST_LOG can still raise or lower it.
 fn log_directive(verbose: u8) -> &'static str {
@@ -829,10 +854,18 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                     total,
                 )?;
             }
-            output.newline();
-            output.failure_report(report.as_deref());
-            output.short_summary(&problems);
-            output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            print_run_summary(
+                &output,
+                RunSummary {
+                    passed,
+                    failed,
+                    skipped,
+                    errors,
+                    duration_ms,
+                    report: report.as_deref(),
+                    problems: &problems,
+                },
+            );
 
             // Set exit code based on results
             if failed > 0 || errors > 0 {
@@ -1178,10 +1211,23 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
             skipped,
             errors,
             duration_ms,
+            problems,
+            report,
             ..
         } = response
         {
-            output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            print_run_summary(
+                &output,
+                RunSummary {
+                    passed,
+                    failed,
+                    skipped,
+                    errors,
+                    duration_ms,
+                    report: report.as_deref(),
+                    problems: &problems,
+                },
+            );
         }
     }
 
@@ -1277,14 +1323,21 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             skipped,
                             errors,
                             duration_ms,
+                            problems,
+                            report,
                             ..
                         }) => {
-                            output.summary(
-                                passed,
-                                failed,
-                                skipped,
-                                errors,
-                                duration_ms as f64 / 1000.0,
+                            print_run_summary(
+                                &output,
+                                RunSummary {
+                                    passed,
+                                    failed,
+                                    skipped,
+                                    errors,
+                                    duration_ms,
+                                    report: report.as_deref(),
+                                    problems: &problems,
+                                },
                             );
                         }
                         Ok(_) => {}
@@ -1406,14 +1459,21 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             skipped,
                             errors,
                             duration_ms,
+                            problems,
+                            report,
                             ..
                         }) => {
-                            output.summary(
-                                passed,
-                                failed,
-                                skipped,
-                                errors,
-                                duration_ms as f64 / 1000.0,
+                            print_run_summary(
+                                &output,
+                                RunSummary {
+                                    passed,
+                                    failed,
+                                    skipped,
+                                    errors,
+                                    duration_ms,
+                                    report: report.as_deref(),
+                                    problems: &problems,
+                                },
                             );
                         }
                         Ok(_) => {}
