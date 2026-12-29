@@ -49,6 +49,9 @@ pub enum Request {
         context_id: String,
         /// Force full re-collection even if cache is valid.
         force: bool,
+        /// Additional pytest arguments used during collection.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pytest_args: Vec<String>,
     },
 
     /// Run a set of tests.
@@ -70,6 +73,9 @@ pub enum Request {
         /// pytest's `--runxfail`; `false` leaves xfail marks in place.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         runxfail: bool,
+        /// Additional pytest arguments supplied by plugins or after `--`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pytest_args: Vec<String>,
     },
 
     /// List tests matching filters (without running).
@@ -529,7 +535,14 @@ mod tests {
         });
         let decoded: Request = serde_json::from_value(old).unwrap();
         match decoded {
-            Request::Run { runxfail, .. } => assert!(!runxfail),
+            Request::Run {
+                runxfail,
+                pytest_args,
+                ..
+            } => {
+                assert!(!runxfail);
+                assert!(pytest_args.is_empty());
+            }
             other => panic!("expected Run, got {:?}", other),
         }
 
@@ -541,10 +554,23 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            pytest_args: Vec::new(),
         };
         let encoded = rmp_serde::to_vec_named(&off).unwrap();
         let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
         assert!(value.get("runxfail").is_none());
+        assert!(value.get("pytest_args").is_none());
+
+        let old_collect = serde_json::json!({
+            "type": "collect",
+            "context_id": "ctx-123",
+            "force": true
+        });
+        let decoded: Request = serde_json::from_value(old_collect).unwrap();
+        match decoded {
+            Request::Collect { pytest_args, .. } => assert!(pytest_args.is_empty()),
+            other => panic!("expected Collect, got {:?}", other),
+        }
     }
 
     #[test]
@@ -559,6 +585,7 @@ mod tests {
             Request::Collect {
                 context_id: "ctx-123".to_string(),
                 force: true,
+                pytest_args: vec!["--ds=settings".to_string()],
             },
             Request::Run {
                 context_id: "ctx-123".to_string(),
@@ -568,6 +595,7 @@ mod tests {
                 junit_dir: None,
                 tb: Some("short".to_string()),
                 runxfail: true,
+                pytest_args: vec!["--cov=src".to_string()],
             },
             Request::List {
                 context_id: "ctx-123".to_string(),

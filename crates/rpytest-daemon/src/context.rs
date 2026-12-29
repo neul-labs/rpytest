@@ -18,6 +18,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tracing::{info, warn};
 
+/// Per-run pytest options supplied by the CLI through the daemon protocol.
+#[derive(Debug, Default)]
+pub(crate) struct PytestRunOptions {
+    pub junit_dir: Option<PathBuf>,
+    pub tb: Option<String>,
+    pub runxfail: bool,
+    pub pytest_args: Vec<String>,
+}
+
 /// Find a Python interpreter that has pytest installed.
 fn find_python_with_pytest(repo_path: &Path) -> PathBuf {
     // 1. Check VIRTUAL_ENV environment variable
@@ -236,7 +245,11 @@ impl RepoContext {
     }
 
     /// Collect tests using cached inventory or in-process collection.
-    pub fn collect(&mut self, force: bool) -> Result<(usize, u64)> {
+    pub fn collect(&mut self, force: bool, pytest_args: &[String]) -> Result<(usize, u64)> {
+        let force = force
+            || crate::pytest_config::PytestConfig::load(&self.repo_path)
+                .needs_pytest_with_args(pytest_args)
+                .is_some();
         let start_time = SystemTime::now();
         let start_secs = start_time
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -263,7 +276,9 @@ impl RepoContext {
 
         // Collect using native collector
         if self.use_native {
-            let collection = self.native_collector.collect_detailed()?;
+            let collection = self
+                .native_collector
+                .collect_detailed_with_args(pytest_args)?;
             let mut nodes: Vec<TestNode> = collection
                 .nodes
                 .into_iter()
@@ -302,6 +317,7 @@ impl RepoContext {
                         &self.python_path,
                         &self.repo_path,
                         &targets,
+                        pytest_args,
                     ) {
                         Ok(pytest_nodes) => {
                             if targets.is_empty() {
@@ -400,7 +416,7 @@ impl RepoContext {
         workers: Option<u32>,
         maxfail: Option<u32>,
     ) -> Result<RunSummary> {
-        self.run_tests_with_junit(node_ids, workers, maxfail, None, None, false)
+        self.run_tests_with_junit(node_ids, workers, maxfail, PytestRunOptions::default())
             .await
     }
 
@@ -409,9 +425,7 @@ impl RepoContext {
         node_ids: &[String],
         workers: Option<u32>,
         maxfail: Option<u32>,
-        junit_dir: Option<PathBuf>,
-        tb: Option<String>,
-        runxfail: bool,
+        options: PytestRunOptions,
     ) -> Result<RunSummary> {
         self.total_runs += 1;
 
@@ -419,9 +433,9 @@ impl RepoContext {
         let mut config = ExecutorConfig::new();
         config.workers = workers;
         config.maxfail = maxfail;
-        let report_skips = junit_dir.is_some();
-        config.junit_dir = junit_dir;
-        config.extra_args = pytest_extra_args(tb, runxfail);
+        let report_skips = options.junit_dir.is_some();
+        config.junit_dir = options.junit_dir;
+        config.extra_args = pytest_extra_args(options.tb, options.runxfail, options.pytest_args);
         {
             let mut executor = self.executor.lock();
             executor.configure(config);
@@ -639,7 +653,7 @@ impl RepoContext {
 }
 
 /// Arguments the request adds to pytest's command line, for every execution mode.
-fn pytest_extra_args(tb: Option<String>, runxfail: bool) -> Vec<String> {
+fn pytest_extra_args(tb: Option<String>, runxfail: bool, pytest_args: Vec<String>) -> Vec<String> {
     let mut extra_args = Vec::new();
     if let Some(style) = tb {
         extra_args.push(format!("--tb={}", style));
@@ -647,6 +661,7 @@ fn pytest_extra_args(tb: Option<String>, runxfail: bool) -> Vec<String> {
     if runxfail {
         extra_args.push("--runxfail".to_string());
     }
+    extra_args.extend(pytest_args);
     extra_args
 }
 
@@ -656,18 +671,22 @@ mod tests {
 
     #[test]
     fn runxfail_is_added_to_pytest_args() {
-        assert!(pytest_extra_args(None, false).is_empty());
+        assert!(pytest_extra_args(None, false, Vec::new()).is_empty());
         assert_eq!(
-            pytest_extra_args(None, true),
+            pytest_extra_args(None, true, Vec::new()),
             vec!["--runxfail".to_string()]
         );
         assert_eq!(
-            pytest_extra_args(Some("short".to_string()), true),
+            pytest_extra_args(Some("short".to_string()), true, Vec::new()),
             vec!["--tb=short".to_string(), "--runxfail".to_string()]
         );
         assert_eq!(
-            pytest_extra_args(Some("line".to_string()), false),
+            pytest_extra_args(Some("line".to_string()), false, Vec::new()),
             vec!["--tb=line".to_string()]
+        );
+        assert_eq!(
+            pytest_extra_args(None, false, vec!["--cov=src".to_string()]),
+            vec!["--cov=src".to_string()]
         );
     }
 }

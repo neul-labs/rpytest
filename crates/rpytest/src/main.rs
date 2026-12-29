@@ -5,7 +5,6 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use anyhow::{Context, Result};
-use clap::Parser;
 use rpytest_core::inventory::TestFilter;
 use rpytest_core::protocol::{Request, Response};
 use tracing::{debug, info, warn};
@@ -55,7 +54,7 @@ fn log_directive(verbose: u8) -> &'static str {
 
 fn main() -> Result<()> {
     // Parse CLI arguments first to get verbosity
-    let cli = Cli::parse();
+    let cli = Cli::parse_with_unknown_options();
 
     // Handle version flag early (before logging setup)
     if cli.version {
@@ -215,6 +214,7 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
         .send(&Request::Collect {
             context_id: context_id.clone(),
             force: true,
+            pytest_args: cli.pytest_args(),
         })
         .await?;
 
@@ -638,6 +638,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                     .send(&Request::Collect {
                         context_id: context_id.clone(),
                         force: true,
+                        pytest_args: cli.pytest_args(),
                     })
                     .await?;
 
@@ -806,6 +807,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
             tb: cli.tb.clone(),
             runxfail: cli.runxfail,
+            pytest_args: cli.pytest_args(),
         })
         .await?;
 
@@ -1169,6 +1171,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 junit_dir: None,
                 tb: cli.tb.clone(),
                 runxfail: cli.runxfail,
+                pytest_args: cli.pytest_args(),
             })
             .await?;
 
@@ -1267,6 +1270,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            pytest_args: cli.pytest_args(),
                         })
                         .await;
 
@@ -1350,6 +1354,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                     .send(&Request::Collect {
                         context_id: context_id.clone(),
                         force: matches!(reason, RecollectReason::ConftestChanged),
+                        pytest_args: cli.pytest_args(),
                     })
                     .await;
 
@@ -1396,6 +1401,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            pytest_args: cli.pytest_args(),
                         })
                         .await;
 

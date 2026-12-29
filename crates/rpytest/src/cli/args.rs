@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use clap::{ArgAction, Parser};
+use clap::{ArgAction, CommandFactory, Parser};
+use std::ffi::OsString;
 
 use crate::config::Config;
 
@@ -12,7 +13,7 @@ use crate::config::Config;
     name = "rpytest",
     version,
     about = "Rust-powered, drop-in replacement for pytest",
-    after_help = "Use -- to pass unknown flags through to the pytest daemon for plugin compatibility.",
+    after_help = "Use --option=value for unknown long plugin flags, or -- before arbitrary pytest arguments.",
     disable_version_flag = true
 )]
 pub struct Cli {
@@ -261,12 +262,61 @@ pub struct Cli {
     pub cleanup_max_age: u64,
 
     // === Passthrough ===
-    /// Unknown flags passed through to the daemon/plugins (use -- before them).
+    /// Additional pytest arguments (unknown long flags may also use --option=value).
     #[arg(last = true, allow_hyphen_values = true)]
     pub passthrough: Vec<String>,
 }
 
 impl Cli {
+    /// Parse rpytest's flags while preserving unknown long options for pytest.
+    ///
+    /// Unknown options with values should use `--option=value`; without `=`,
+    /// the following token is ambiguous with an rpytest positional path.
+    pub fn parse_with_unknown_options() -> Self {
+        Self::parse_args(std::env::args_os())
+    }
+
+    fn parse_args<I, T>(args: I) -> Self
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<OsString> + Clone,
+    {
+        let command = Self::command();
+        let mut cli_args = Vec::new();
+        let mut pytest_args = Vec::new();
+        let mut after_separator = false;
+
+        for arg in args.into_iter().map(Into::into) {
+            if after_separator {
+                pytest_args.push(arg.to_string_lossy().into_owned());
+                continue;
+            }
+
+            let text = arg.to_string_lossy();
+            if text == "--" {
+                after_separator = true;
+                continue;
+            }
+
+            if let Some(long) = text.strip_prefix("--") {
+                let name = long.split('=').next().unwrap_or(long);
+                let known = command
+                    .get_arguments()
+                    .any(|argument| argument.get_long() == Some(name));
+                if !known && name != "help" && name != "version" {
+                    pytest_args.push(text.into_owned());
+                    continue;
+                }
+            }
+
+            cli_args.push(arg);
+        }
+
+        let mut cli = Self::try_parse_from(cli_args).unwrap_or_else(|error| error.exit());
+        cli.passthrough.extend(pytest_args);
+        cli
+    }
+
     /// The failure limit to send with a run: `-x` means `--maxfail=1`.
     ///
     /// `-x` and `--maxfail` override each other, so only the last one given
@@ -285,7 +335,7 @@ impl Cli {
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 24] = [
+        let checks: [(&'static str, bool); 21] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
@@ -300,8 +350,6 @@ impl Cli {
             ("--capture", self.capture.is_some()),
             ("--pdb", self.pdb),
             ("--trace", self.trace),
-            ("--reruns", self.reruns.is_some()),
-            ("--reruns-delay", self.reruns_delay.is_some()),
             ("--only-rerun-flaky", self.only_rerun_flaky),
             ("--flaky-report", self.flaky_report),
             ("--shard", self.shard.is_some()),
@@ -312,12 +360,24 @@ impl Cli {
             ),
             ("--reuse-fixtures", self.reuse_fixtures),
             ("--fixture-max-age", self.fixture_max_age != 600),
-            ("-- ARGS", !self.passthrough.is_empty()),
         ];
         checks
             .into_iter()
             .filter_map(|(name, set)| set.then_some(name))
             .collect()
+    }
+
+    /// Pytest arguments supplied after `--` or as unknown `--option=value` flags.
+    /// Also forwards the already-parsed rerun options supported by pytest-rerunfailures.
+    pub fn pytest_args(&self) -> Vec<String> {
+        let mut args = self.passthrough.clone();
+        if let Some(reruns) = self.reruns {
+            args.push(format!("--reruns={}", reruns));
+        }
+        if let Some(delay) = self.reruns_delay {
+            args.push(format!("--reruns-delay={}", delay));
+        }
+        args
     }
 
     /// Merge CLI arguments with configuration file settings.
@@ -503,6 +563,38 @@ mod tests {
 
         assert_eq!(cli.keyword, Some("auth".to_string()));
         assert_eq!(cli.passthrough, vec!["--some-plugin-flag", "value"]);
+    }
+
+    #[test]
+    fn unknown_long_options_are_forwarded_without_separator() {
+        let cli = Cli::parse_args(["rpytest", "--cov=src", "tests/"]);
+        assert_eq!(cli.passthrough, vec!["--cov=src"]);
+        assert_eq!(cli.paths, vec![PathBuf::from("tests/")]);
+        assert!(cli.unimplemented_flags().is_empty());
+    }
+
+    #[test]
+    fn unknown_and_separator_arguments_are_combined_in_order() {
+        let cli = Cli::parse_args([
+            "rpytest",
+            "--cov=src",
+            "--",
+            "--timeout=30",
+            "--hypothesis-seed=123",
+        ]);
+        assert_eq!(
+            cli.passthrough,
+            vec!["--cov=src", "--timeout=30", "--hypothesis-seed=123"]
+        );
+        assert!(cli.unimplemented_flags().is_empty());
+    }
+
+    #[test]
+    fn parsed_rerun_options_are_forwarded_to_pytest() {
+        let cli =
+            Cli::try_parse_from(["rpytest", "--reruns", "2", "--reruns-delay", "100"]).unwrap();
+        assert_eq!(cli.pytest_args(), vec!["--reruns=2", "--reruns-delay=100"]);
+        assert!(cli.unimplemented_flags().is_empty());
     }
 
     #[test]
@@ -759,10 +851,7 @@ mod tests {
             "2",
         ])
         .unwrap();
-        assert_eq!(
-            cli.unimplemented_flags(),
-            vec!["--lf", "--ignore", "--reruns"]
-        );
+        assert_eq!(cli.unimplemented_flags(), vec!["--lf", "--ignore"]);
     }
 
     #[test]
@@ -789,7 +878,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             cli.unimplemented_flags(),
-            vec!["--shard-strategy", "--fixture-max-age", "-- ARGS"]
+            vec!["--shard-strategy", "--fixture-max-age"]
         );
     }
 }

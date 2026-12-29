@@ -1,6 +1,6 @@
 //! IPC server using NNG for communication with the CLI.
 
-use crate::context::RepoContext;
+use crate::context::{PytestRunOptions, RepoContext};
 use crate::error::{DaemonError, Result};
 use crate::models::{DaemonConfig, ExecutionMode, TestNode};
 use crate::storage::DaemonStorage;
@@ -353,7 +353,11 @@ impl DaemonServer {
                 }
             }
 
-            Request::Collect { context_id, force } => {
+            Request::Collect {
+                context_id,
+                force,
+                pytest_args,
+            } => {
                 // Get the Arc, then release the map lock before locking the context
                 let context_arc = {
                     let contexts = contexts.lock();
@@ -362,7 +366,7 @@ impl DaemonServer {
 
                 if let Some(context_arc) = context_arc {
                     let mut context = context_arc.lock().await;
-                    match context.collect(force) {
+                    match context.collect(force, &pytest_args) {
                         Ok((count, duration_ms)) => Response::CollectionComplete {
                             node_count: count,
                             duration_ms,
@@ -386,6 +390,7 @@ impl DaemonServer {
                 workers,
                 maxfail,
                 junit_dir,
+                pytest_args,
                 tb,
                 runxfail,
             } => {
@@ -399,7 +404,17 @@ impl DaemonServer {
                 if let Some(context_arc) = context_arc {
                     let mut context = context_arc.lock().await;
                     let run_result = context
-                        .run_tests_with_junit(&node_ids, workers, maxfail, junit_dir, tb, runxfail)
+                        .run_tests_with_junit(
+                            &node_ids,
+                            workers,
+                            maxfail,
+                            PytestRunOptions {
+                                junit_dir,
+                                tb,
+                                runxfail,
+                                pytest_args,
+                            },
+                        )
                         .await;
 
                     match run_result {
@@ -621,6 +636,7 @@ mod tests {
                 Request::Collect {
                     context_id: context_id.clone(),
                     force: true,
+                    pytest_args: Vec::new(),
                 },
                 &storage,
                 &contexts,
@@ -658,6 +674,7 @@ mod tests {
                     junit_dir: None,
                     tb: None,
                     runxfail: false,
+                    pytest_args: Vec::new(),
                 },
                 &storage,
                 &contexts,

@@ -262,11 +262,13 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            pytest_args: Vec::new(),
         };
         assert_eq!(reply_timeout(&run), None);
         let collect = Request::Collect {
             context_id: "ctx".to_string(),
             force: true,
+            pytest_args: Vec::new(),
         };
         assert_eq!(reply_timeout(&collect), None);
         assert_eq!(reply_timeout(&Request::Ping), Some(SHORT_REPLY_TIMEOUT));

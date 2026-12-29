@@ -188,6 +188,11 @@ impl NativeCollector {
 
     /// Collect tests and report which files need pytest's own collection.
     pub fn collect_detailed(&self) -> Result<NativeCollection> {
+        self.collect_detailed_with_args(&[])
+    }
+
+    /// Collect tests while accounting for additional pytest plugin arguments.
+    pub fn collect_detailed_with_args(&self, pytest_args: &[String]) -> Result<NativeCollection> {
         self.fixture_params.lock().unwrap().clear();
 
         let config = PytestConfig::load(&self.repo_path);
@@ -195,7 +200,7 @@ impl NativeCollector {
         let (test_files, conftests) = self.find_files(&roots)?;
         let scan = self.scan_conftests(&conftests);
         let whole_suite_reason = config
-            .needs_pytest()
+            .needs_pytest_with_args(pytest_args)
             .map(|reason| {
                 format!(
                     "{} in {}",

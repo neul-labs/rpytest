@@ -341,9 +341,7 @@ rpytest --trace
 
 ### `--reruns` N
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
-Rerun failed tests up to N times.
+Rerun failed tests up to N times when `pytest-rerunfailures` is installed. rpytest forwards the option to pytest.
 
 ```bash
 rpytest --reruns=3
@@ -351,9 +349,7 @@ rpytest --reruns=3
 
 ### `--reruns-delay` MS
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
-Delay between reruns in milliseconds.
+Delay between reruns in milliseconds. This option is forwarded to pytest with `--reruns`.
 
 ```bash
 rpytest --reruns=3 --reruns-delay=1000
@@ -525,13 +521,19 @@ rpytest --version
 
 ## Passthrough Arguments
 
-> **Not yet implemented.** rpytest accepts arguments after `--` and prints a warning on stderr, but does not act on it yet.
-
-Arguments after `--` are passed to the daemon/plugins:
+Unknown long options can be passed directly when written as `--option=value`.
+Arguments after `--` are also forwarded to pytest. Use the equals form when an
+option's value could otherwise be mistaken for a test path.
 
 ```bash
-rpytest tests/ -- --cov=myapp --cov-report=html
+rpytest tests/ --cov=myapp --cov-report=html
+rpytest tests/ --timeout=30
+rpytest tests/ -- --ds=settings --hypothesis-seed=123
 ```
+
+Options that may change test discovery, such as plugin-specific `--ds`, trigger
+pytest's own collection. Known collection-neutral options such as `--cov` and
+`--timeout` are forwarded for test execution without forcing a full collection.
 
 ## Subprocess Errors
 
