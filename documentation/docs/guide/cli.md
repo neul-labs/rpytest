@@ -279,13 +279,50 @@ rpytest -o "testpaths=tests" -o "python_files=check_*.py"
 
 ## Output Formats
 
-### `--json`
+### `--json`, `--machine`
 
-Output machine-readable JSON format.
+Write one machine-readable JSON document to stdout. Human-readable progress and test summaries stay on stderr.
+
+A completed run uses this shape:
+
+```json
+{
+  "schema_version": 1,
+  "summary": {
+    "total": 2,
+    "passed": 1,
+    "failed": 1,
+    "skipped": 0,
+    "errors": 0,
+    "duration_ms": 16
+  },
+  "tests": [
+    {
+      "node_id": "tests/test_api.py::test_get",
+      "outcome": "passed",
+      "duration_ms": 12,
+      "message": null
+    },
+    {
+      "node_id": "tests/test_api.py::test_post",
+      "outcome": "failed",
+      "duration_ms": 4,
+      "message": "assert 1 == 2"
+    }
+  ]
+}
+```
+
+Each test record contains its node ID, outcome (`passed`, `failed`, `skipped`, `error`, `xfail`, or `xpass`), duration in milliseconds, and an optional failure message. The summary contains the run totals and duration.
+
+Collection-only mode returns the collected node IDs without running tests:
 
 ```bash
+rpytest --collect-only --json > collected.json
 rpytest --json > results.json
 ```
+
+Both commands emit valid JSON even when the collection is empty. The top-level `schema_version` is `1` so automation can detect future format changes.
 
 ### `--junitxml` PATH
 

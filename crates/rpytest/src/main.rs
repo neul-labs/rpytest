@@ -264,9 +264,13 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 filtered_ids.len(),
                 cli.paths
             );
-            output.info(&format!("Collected {} tests:", filtered_ids.len()));
-            for node_id in &filtered_ids {
-                println!("  {}", node_id);
+            if cli.json {
+                println!("{}", cli::json_output::collection_report(&filtered_ids)?);
+            } else {
+                output.info(&format!("Collected {} tests:", filtered_ids.len()));
+                for node_id in &filtered_ids {
+                    println!("  {}", node_id);
+                }
             }
         }
         Response::Error { code, message } => {
@@ -789,7 +793,11 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
         if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
             cli::junit::write(staging, dest, cli.junit_prefix.as_deref(), 0, 0)?;
         }
-        output.warn("No tests found matching the criteria");
+        if cli.json {
+            println!("{}", cli::json_output::run_report(0, 0, 0, 0, 0, 0, &[])?);
+        } else {
+            output.warn("No tests found matching the criteria");
+        }
         manager.disconnect().await?;
         std::process::exit(exit_codes::NO_TESTS_COLLECTED);
     }
@@ -818,6 +826,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             errors,
             duration_ms,
             problems,
+            results,
             report,
         } => {
             if let (Some(staging), Some(dest)) = (reports, &cli.junitxml) {
@@ -829,10 +838,30 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
                     total,
                 )?;
             }
-            output.newline();
-            output.failure_report(report.as_deref());
-            output.short_summary(&problems);
-            output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            if cli.json {
+                if total > 0 && results.len() < total {
+                    anyhow::bail!(
+                        "The connected daemon returned summary-only test results. Stop the old daemon with `rpytest --daemon-stop` and rerun `rpytest --json`."
+                    );
+                }
+                println!(
+                    "{}",
+                    cli::json_output::run_report(
+                        total,
+                        passed,
+                        failed,
+                        skipped,
+                        errors,
+                        duration_ms,
+                        &results,
+                    )?
+                );
+            } else {
+                output.newline();
+                output.failure_report(report.as_deref());
+                output.short_summary(&problems);
+                output.summary(passed, failed, skipped, errors, duration_ms as f64 / 1000.0);
+            }
 
             // Set exit code based on results
             if failed > 0 || errors > 0 {

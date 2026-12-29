@@ -5,7 +5,7 @@ use crate::error::Result;
 use crate::executor::{create_executor, create_pooled_executor, ExecutorConfig, TestExecutor};
 use crate::fixtures::FixtureManager;
 use crate::flakiness::FlakinessTracker;
-use crate::models::{ExecutionMode, RerunConfig, RunSummary, TestNode, TestOutcome};
+use crate::models::{ExecutionMode, RerunConfig, RunSummary, TestNode, TestOutcome, TestResult};
 use crate::scheduler::TestScheduler;
 use crate::storage::DaemonStorage;
 use parking_lot::Mutex as PLMutex;
@@ -428,16 +428,16 @@ impl RepoContext {
         }
 
         // Separate pre-skipped tests from runnable tests
-        let (runnable_node_ids, pre_skipped_count): (Vec<String>, usize) = {
+        let (runnable_node_ids, pre_skipped_node_ids): (Vec<String>, Vec<String>) = {
             let inventory = self.inventory.lock().unwrap();
             let mut runnable = Vec::with_capacity(node_ids.len());
-            let mut skipped_count = 0;
+            let mut pre_skipped = Vec::new();
 
             for node_id in node_ids {
                 if let Some(node) = inventory.get(node_id) {
                     // Let pytest record the actual skip reason in its JUnit report.
                     if node.skip && !report_skips {
-                        skipped_count += 1;
+                        pre_skipped.push(node_id.clone());
                     } else {
                         runnable.push(node_id.clone());
                     }
@@ -446,7 +446,7 @@ impl RepoContext {
                     runnable.push(node_id.clone());
                 }
             }
-            (runnable, skipped_count)
+            (runnable, pre_skipped)
         };
 
         // Update scheduler with latest durations
@@ -532,13 +532,22 @@ impl RepoContext {
         }
 
         // Add pre-skipped tests (those with skip marker from collection) to skipped count
-        skipped += pre_skipped_count;
+        skipped += pre_skipped_node_ids.len();
 
         // Save state
         self.save_state()?;
 
         let duration_ms = start_time.elapsed().unwrap_or(Duration::ZERO).as_millis() as u64;
 
+        let mut all_results = results.clone();
+        all_results.extend(pre_skipped_node_ids.into_iter().map(|node_id| TestResult {
+            node_id,
+            outcome: TestOutcome::Skipped,
+            duration_ms: 0,
+            message: None,
+            stdout: None,
+            stderr: None,
+        }));
         let problems = results
             .into_iter()
             .filter(|r| matches!(r.outcome, TestOutcome::Failed | TestOutcome::Error))
@@ -552,6 +561,7 @@ impl RepoContext {
             errors,
             duration_ms,
             problems,
+            results: all_results,
             report,
         })
     }

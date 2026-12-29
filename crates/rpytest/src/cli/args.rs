@@ -490,6 +490,15 @@ mod tests {
     }
 
     #[test]
+    fn parse_json_and_machine_output_flags() {
+        let cli = Cli::try_parse_from(["rpytest", "--json"]).unwrap();
+        assert!(cli.json);
+
+        let cli = Cli::try_parse_from(["rpytest", "--machine"]).unwrap();
+        assert!(cli.json);
+    }
+
+    #[test]
     fn parse_junitxml() {
         let cli = Cli::try_parse_from(["rpytest", "--junitxml", "report.xml"]).unwrap();
         assert_eq!(cli.junitxml, Some(PathBuf::from("report.xml")));

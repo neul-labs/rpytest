@@ -420,6 +420,16 @@ impl DaemonServer {
                                     message: r.message,
                                 })
                                 .collect(),
+                            results: summary
+                                .results
+                                .into_iter()
+                                .map(|r| rpytest_core::protocol::TestResultInfo {
+                                    node_id: r.node_id,
+                                    outcome: r.outcome.into(),
+                                    duration_ms: r.duration_ms,
+                                    message: r.message,
+                                })
+                                .collect(),
                             report: summary.report,
                         },
                         Err(e) => Response::Error {
