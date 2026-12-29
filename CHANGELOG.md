@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- Watch mode re-collects when pytest.ini, .pytest.ini, pyproject.toml, setup.cfg or tox.ini changes.
+
 ### Added
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
