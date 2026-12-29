@@ -262,6 +262,7 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            plugins: Vec::new(),
         };
         assert_eq!(reply_timeout(&run), None);
         let collect = Request::Collect {

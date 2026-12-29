@@ -277,6 +277,19 @@ rpytest -o "addopts=-v"
 rpytest -o "testpaths=tests" -o "python_files=check_*.py"
 ```
 
+## Plugins
+
+### `-p` PLUGIN
+
+Load a pytest plugin early, or disable one with the `no:` prefix. Repeat the
+option to load or disable multiple plugins.
+
+```bash
+rpytest -p pytest_cov
+rpytest -p no:randomly
+rpytest -p pytest_cov -p no:cacheprovider
+```
+
 ## Output Formats
 
 ### `--json`

@@ -860,6 +860,21 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    #[test]
+    fn repeated_plugin_options_are_preserved_in_pytest_argv() {
+        let args = pytest_args(
+            &[
+                "-p".to_string(),
+                "pytest_cov".to_string(),
+                "-p".to_string(),
+                "no:cacheprovider".to_string(),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(args, ["-p", "pytest_cov", "-p", "no:cacheprovider"]);
+    }
+
     #[tokio::test]
     async fn test_run_simple_test() {
         let pytest_available = AsyncCommand::new("python")
