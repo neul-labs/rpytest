@@ -860,6 +860,21 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    #[test]
+    fn override_ini_options_are_preserved_in_pytest_argv() {
+        let args = pytest_args(
+            &[
+                "-o".to_string(),
+                "junit_suite_name=api".to_string(),
+                "-o".to_string(),
+                "log_cli=true".to_string(),
+            ],
+            None,
+        )
+        .unwrap();
+        assert_eq!(args, ["-o", "junit_suite_name=api", "-o", "log_cli=true"]);
+    }
+
     #[tokio::test]
     async fn test_run_simple_test() {
         let pytest_available = AsyncCommand::new("python")

@@ -268,9 +268,10 @@ rpytest --rootdir=/path/to/project
 
 ### `-o`, `--override-ini` OPTION=VALUE
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
-Override ini configuration option.
+Override a pytest ini option for test execution. Repeat `-o` to set multiple
+options. Discovery-related overrides such as `testpaths` and `python_files`
+are passed to pytest when tests run, but native collection does not apply them
+yet; rpytest prints a warning for those keys.
 
 ```bash
 rpytest -o "addopts=-v"
