@@ -285,11 +285,10 @@ impl Cli {
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 24] = [
+        let checks: [(&'static str, bool); 23] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
-            ("--showlocals", self.showlocals),
             ("-r", self.report_summary.is_some()),
             ("--ignore", !self.ignore.is_empty()),
             ("--ignore-glob", !self.ignore_glob.is_empty()),
@@ -478,6 +477,18 @@ mod tests {
     fn parse_tb_style() {
         let cli = Cli::try_parse_from(["rpytest", "--tb=short"]).unwrap();
         assert_eq!(cli.tb, Some("short".to_string()));
+    }
+
+    #[test]
+    fn parse_showlocals() {
+        for flag in ["-l", "--showlocals"] {
+            let cli = Cli::try_parse_from(["rpytest", flag]).unwrap();
+            assert!(cli.showlocals, "{flag}");
+            assert!(cli.unimplemented_flags().is_empty(), "{flag}");
+        }
+
+        let cli = Cli::try_parse_from(["rpytest"]).unwrap();
+        assert!(!cli.showlocals);
     }
 
     #[test]

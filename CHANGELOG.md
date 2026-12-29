@@ -10,6 +10,8 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ### Added
 
+- Support `-l`/`--showlocals` by forwarding the option to pytest.
+
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
   they were not marked (#144)
 
