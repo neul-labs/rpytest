@@ -62,6 +62,23 @@ fn ensure_pythonhome() {
     warn!("Could not auto-detect PYTHONHOME; embedded Python may fail to initialize");
 }
 
+/// Avoid passing an explicit distribution mode twice after `xdist_args` adds it.
+fn embedded_extra_args(
+    extra_args: &[String],
+    xdist_active: bool,
+    has_dist_override: bool,
+) -> Vec<String> {
+    if xdist_active && has_dist_override {
+        extra_args
+            .iter()
+            .filter(|arg| !arg.starts_with("--dist="))
+            .cloned()
+            .collect()
+    } else {
+        extra_args.to_vec()
+    }
+}
+
 /// Run `python3 -c "import sys; print(sys.base_prefix)"` and return the output.
 fn query_python_base_prefix(python: &std::path::Path) -> Option<String> {
     match std::process::Command::new(python)
@@ -281,6 +298,26 @@ pub struct EmbeddedExecutorConfig {
     pub test_timeout_secs: u64,
     /// Extra pytest arguments
     pub extra_args: Vec<String>,
+}
+
+/// Build xdist arguments while preserving rpytest's historical `loadscope` default.
+fn xdist_args(
+    workers: Option<u32>,
+    xdist_available: bool,
+    requested_dist: Option<&str>,
+) -> Vec<String> {
+    let Some(workers) = workers.filter(|workers| *workers > 1) else {
+        return Vec::new();
+    };
+    if !xdist_available {
+        return Vec::new();
+    }
+
+    vec![
+        "-n".to_string(),
+        workers.to_string(),
+        format!("--dist={}", requested_dist.unwrap_or("loadscope")),
+    ]
 }
 
 /// Embedded Python executor that runs pytest directly without subprocess.
@@ -605,20 +642,33 @@ impl EmbeddedExecutor {
                 args.push(format!("--maxfail={}", maxfail));
             }
 
-            // Add xdist workers if available and requested
-            if let Some(workers) = self.config.workers {
-                if workers > 1 && Self::is_xdist_available(py) {
-                    args.push("-n".to_string());
-                    args.push(workers.to_string());
-                    args.push("--dist=loadscope".to_string());
-                } else if workers > 1 {
-                    warn!("pytest-xdist not available, running tests sequentially");
-                }
+            // Add xdist workers if available and requested. Keep the historic
+            // loadscope default unless the user explicitly selected a mode.
+            let xdist_available = Self::is_xdist_available(py);
+            if self.config.workers.is_some_and(|workers| workers > 1) && !xdist_available {
+                warn!("pytest-xdist not available, running tests sequentially");
             }
+            let requested_dist = self
+                .config
+                .extra_args
+                .iter()
+                .find_map(|arg| arg.strip_prefix("--dist="));
+            let xdist_active =
+                self.config.workers.is_some_and(|workers| workers > 1) && xdist_available;
+            args.extend(xdist_args(
+                self.config.workers,
+                xdist_available,
+                requested_dist,
+            ));
 
             // Add extra args
-            args.extend(crate::executor::pytest_args(
+            let extra_args = embedded_extra_args(
                 &self.config.extra_args,
+                xdist_active,
+                requested_dist.is_some(),
+            );
+            args.extend(crate::executor::pytest_args(
+                &extra_args,
                 self.config.junit_dir.as_deref(),
             )?);
 
@@ -786,6 +836,38 @@ impl TestExecutor for EmbeddedExecutor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xdist_uses_loadscope_by_default() {
+        assert_eq!(
+            xdist_args(Some(4), true, None),
+            vec!["-n", "4", "--dist=loadscope"]
+        );
+    }
+
+    #[test]
+    fn xdist_honors_an_explicit_distribution_mode() {
+        assert_eq!(
+            xdist_args(Some(4), true, Some("loadgroup")),
+            vec!["-n", "4", "--dist=loadgroup"]
+        );
+    }
+
+    #[test]
+    fn xdist_args_are_omitted_without_multiple_workers_or_plugin() {
+        assert!(xdist_args(Some(1), true, Some("loadgroup")).is_empty());
+        assert!(xdist_args(Some(4), false, Some("loadgroup")).is_empty());
+    }
+
+    #[test]
+    fn explicit_dist_is_not_added_twice_to_embedded_argv() {
+        let extra_args = vec!["--dist=loadgroup".to_string(), "--tb=short".to_string()];
+        assert_eq!(
+            embedded_extra_args(&extra_args, true, true),
+            vec!["--tb=short"]
+        );
+        assert_eq!(embedded_extra_args(&extra_args, false, true), extra_args);
+    }
 
     #[test]
     fn test_embedded_executor_creation() {

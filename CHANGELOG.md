@@ -10,6 +10,7 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ### Added
 
+- Forward `--dist` to pytest-xdist; `loadscope` remains the default, and `loadgroup` supports `xdist_group`.
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
   they were not marked (#144)
 

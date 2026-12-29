@@ -58,6 +58,14 @@ pub struct Cli {
     #[arg(long = "workers", short = 'n', value_name = "N")]
     pub workers: Option<String>,
 
+    /// pytest-xdist distribution mode.
+    #[arg(
+        long = "dist",
+        value_name = "MODE",
+        value_parser = ["load", "loadscope", "loadfile", "loadgroup", "worksteal", "no"]
+    )]
+    pub dist: Option<String>,
+
     // === Output Control ===
     /// Increase verbosity (-v, -vv, -vvv).
     #[arg(short = 'v', long = "verbose", action = ArgAction::Count)]
@@ -544,6 +552,15 @@ mod tests {
 
         let cli = Cli::try_parse_from(["rpytest", "-n", "auto"]).unwrap();
         assert_eq!(cli.workers, Some("auto".to_string()));
+    }
+
+    #[test]
+    fn parse_xdist_distribution_mode() {
+        let cli = Cli::try_parse_from(["rpytest", "-n", "4", "--dist", "loadgroup"]).unwrap();
+        assert_eq!(cli.dist.as_deref(), Some("loadgroup"));
+        assert!(cli.unimplemented_flags().is_empty());
+
+        assert!(Cli::try_parse_from(["rpytest", "--dist", "invalid"]).is_err());
     }
 
     #[test]
