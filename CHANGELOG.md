@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the unused `test_timeout_secs` executor setting.
+
 ### Added
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if

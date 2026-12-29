@@ -277,8 +277,6 @@ pub struct EmbeddedExecutorConfig {
     pub workers: Option<u32>,
     /// Stop after N failures
     pub maxfail: Option<u32>,
-    /// Timeout per test in seconds
-    pub test_timeout_secs: u64,
     /// Extra pytest arguments
     pub extra_args: Vec<String>,
 }
@@ -767,7 +765,6 @@ impl TestExecutor for EmbeddedExecutor {
         self.config = EmbeddedExecutorConfig {
             workers: config.workers,
             maxfail: config.maxfail,
-            test_timeout_secs: config.test_timeout_secs,
             extra_args: config.extra_args.clone(),
             junit_dir: config.junit_dir,
         };
@@ -940,7 +937,6 @@ mod tests {
                 workers: Some(4),
                 maxfail: Some(10),
                 batch_size: 100,
-                test_timeout_secs: 120,
                 extra_args: vec!["--tb=long".to_string()],
                 junit_dir: None,
             };
