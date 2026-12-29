@@ -11,6 +11,10 @@ pub struct Output {
     quiet: u8,
 }
 
+fn should_show_header(verbosity: i8) -> bool {
+    verbosity >= 0
+}
+
 impl Output {
     /// Create a new output handler.
     pub fn new(verbose: u8, quiet: u8) -> Self {
@@ -29,7 +33,7 @@ impl Output {
 
     /// Print a header line.
     pub fn header(&self, msg: &str) {
-        if self.verbosity() >= -1 {
+        if should_show_header(self.verbosity()) {
             let _ = self.term.write_line(&format!(
                 "{} {}",
                 style("===").cyan().bold(),
@@ -175,7 +179,9 @@ impl Output {
         duration_secs: f64,
     ) {
         if self.verbosity() >= -1 {
-            let _ = self.term.write_line("");
+            if self.verbosity() >= 0 {
+                let _ = self.term.write_line("");
+            }
 
             let parts: Vec<String> = [
                 (passed, "passed", "green"),
@@ -202,14 +208,20 @@ impl Output {
                 parts.join(", ")
             };
 
-            let _ = self.term.write_line(&format!(
-                "{} {} in {:.2}s {}",
-                style("===").cyan().bold(),
-                summary,
-                duration_secs,
-                style("===").cyan().bold()
-            ));
+            let _ = self
+                .term
+                .write_line(&summary_line(&summary, duration_secs, self.verbosity()));
         }
+    }
+}
+
+/// Format the aggregate summary, matching pytest's undecorated `-q` output.
+fn summary_line(summary: &str, duration_secs: f64, verbosity: i8) -> String {
+    let line = format!("{} in {:.2}s", summary, duration_secs);
+    if verbosity < 0 {
+        line
+    } else {
+        format!("=== {} ===", line)
     }
 }
 
@@ -302,5 +314,24 @@ mod tests {
 
         let output = Output::new(3, 3);
         assert_eq!(output.verbosity(), 0);
+    }
+
+    #[test]
+    fn normal_summary_keeps_pytest_decoration() {
+        assert_eq!(
+            summary_line("3 passed", 0.12, 0),
+            "=== 3 passed in 0.12s ==="
+        );
+    }
+
+    #[test]
+    fn quiet_summary_uses_plain_pytest_format() {
+        assert_eq!(summary_line("3 passed", 0.12, -1), "3 passed in 0.12s");
+    }
+
+    #[test]
+    fn quiet_mode_hides_the_header() {
+        assert!(should_show_header(0));
+        assert!(!should_show_header(-1));
     }
 }

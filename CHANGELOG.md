@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- `-q` hides the header and prints a plain summary line, matching pytest.
+
 ### Added
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
