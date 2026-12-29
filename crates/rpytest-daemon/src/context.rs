@@ -10,6 +10,7 @@ use crate::scheduler::TestScheduler;
 use crate::storage::DaemonStorage;
 use parking_lot::Mutex as PLMutex;
 use rpytest_core::inventory::TestFilter;
+use rpytest_core::protocol::{FlakinessInfo, FlakinessReport};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -597,34 +598,56 @@ impl RepoContext {
         })
     }
 
-    /// Get flakiness report.
-    pub fn get_flakiness_report(&self) -> serde_json::Value {
+    /// Get the typed flakiness report for all tracked tests.
+    pub fn get_flakiness_report(&self) -> FlakinessReport {
         let tracker = self.flakiness_tracker.lock().unwrap();
-        let flaky = tracker.get_flaky_tests();
-        let unstable = tracker.get_unstable_tests();
+        let flaky_tests = tracker
+            .get_flaky_tests()
+            .into_iter()
+            .map(Self::serialize_flakiness_record)
+            .collect();
+        let unstable_tests = tracker
+            .get_unstable_tests()
+            .into_iter()
+            .map(Self::serialize_flakiness_record)
+            .collect();
 
-        serde_json::json!({
-            "flaky_tests": flaky.iter().map(|r| self.serialize_flakiness_record(r)).collect::<Vec<_>>(),
-            "unstable_tests": unstable.iter().map(|r| self.serialize_flakiness_record(r)).collect::<Vec<_>>(),
-            "stable_count": tracker.stable_count(),
-            "total_tracked": tracker.total_tracked(),
-        })
+        FlakinessReport {
+            flaky_tests,
+            unstable_tests,
+            stable_count: tracker.stable_count(),
+            total_tracked: tracker.total_tracked(),
+        }
     }
 
-    fn serialize_flakiness_record(
-        &self,
-        record: &crate::models::FlakinessRecord,
-    ) -> serde_json::Value {
-        serde_json::json!({
-            "node_id": record.node_id,
-            "failure_rate": record.outcomes.iter().filter(|o| *o == "failed" || *o == "error").count() as f64 / record.outcomes.len() as f64,
-            "is_flaky": record.flaky_streak >= 2 && record.outcomes.iter().any(|o| *o == "passed"),
-            "flaky_streak": record.flaky_streak,
-            "consecutive_failures": record.consecutive_failures,
-            "consecutive_passes": record.consecutive_passes,
-            "total_runs": record.total_runs,
-            "recent_outcomes": record.outcomes.clone(),
-        })
+    fn serialize_flakiness_record(record: &crate::models::FlakinessRecord) -> FlakinessInfo {
+        let failure_count = record
+            .outcomes
+            .iter()
+            .filter(|outcome| outcome.as_str() == "failed" || outcome.as_str() == "error")
+            .count();
+        let failure_rate = if record.outcomes.is_empty() {
+            0.0
+        } else {
+            failure_count as f64 / record.outcomes.len() as f64
+        };
+
+        FlakinessInfo {
+            node_id: record.node_id.clone(),
+            failure_rate,
+            flaky_streak: record.flaky_streak,
+            total_runs: record.total_runs,
+            consecutive_failures: record.consecutive_failures,
+            consecutive_passes: record.consecutive_passes,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn record_flakiness_outcome_for_test(&self, node_id: &str, outcome: TestOutcome) {
+        self.flakiness_tracker
+            .lock()
+            .unwrap()
+            .record_outcome(node_id, outcome, None);
     }
 
     /// Get the current execution state.
@@ -653,6 +676,23 @@ fn pytest_extra_args(tb: Option<String>, runxfail: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_flakiness_history_has_zero_failure_rate() {
+        let record = crate::models::FlakinessRecord {
+            node_id: "test_empty".to_string(),
+            outcomes: Vec::new(),
+            consecutive_failures: 0,
+            consecutive_passes: 0,
+            flaky_streak: 0,
+            total_runs: 0,
+            last_failure_message: None,
+            stability: crate::models::StabilityState::Unknown,
+        };
+
+        let info = RepoContext::serialize_flakiness_record(&record);
+        assert_eq!(info.failure_rate, 0.0);
+    }
 
     #[test]
     fn runxfail_is_added_to_pytest_args() {

@@ -536,12 +536,12 @@ impl DaemonServer {
 
                 if let Some(context_arc) = context_arc {
                     let context = context_arc.lock().await;
-                    let _report = context.get_flakiness_report();
+                    let report = context.get_flakiness_report();
                     Response::FlakinessReport {
-                        flaky_tests: Vec::new(),
-                        unstable_tests: Vec::new(),
-                        stable_count: 0,
-                        total_tracked: 0,
+                        flaky_tests: report.flaky_tests,
+                        unstable_tests: report.unstable_tests,
+                        stable_count: report.stable_count,
+                        total_tracked: report.total_tracked,
                     }
                 } else {
                     Response::Error {
@@ -680,6 +680,89 @@ mod tests {
         });
 
         std::env::remove_var("RPYTEST_FAKE_PYTEST");
+    }
+
+    #[test]
+    fn flakiness_report_returns_recorded_flaky_and_stable_tests() {
+        let dir = TempDir::new().unwrap();
+        let repo_root = dir.path().join("repo");
+        std::fs::create_dir_all(&repo_root).unwrap();
+        let storage = DaemonStorage::open(&repo_root.join("storage")).unwrap();
+        let contexts = Arc::new(Mutex::new(HashMap::new()));
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let init_response = DaemonServer::process_request(
+                Request::InitContext {
+                    protocol_version: PROTOCOL_VERSION,
+                    repo_path: repo_root.to_string_lossy().to_string(),
+                    python_path: None,
+                    execution_mode: Some("subprocess".to_string()),
+                },
+                &storage,
+                &contexts,
+            )
+            .await;
+
+            let context_id = match init_response {
+                Response::ContextReady { context_id, .. } => context_id,
+                other => panic!("Unexpected init response: {:?}", other),
+            };
+
+            let context_arc = contexts.lock().get(&context_id).cloned().unwrap();
+            {
+                let context = context_arc.lock().await;
+                for outcome in [
+                    crate::models::TestOutcome::Passed,
+                    crate::models::TestOutcome::Failed,
+                    crate::models::TestOutcome::Passed,
+                ] {
+                    context.record_flakiness_outcome_for_test("test_flaky", outcome);
+                }
+                for outcome in [
+                    crate::models::TestOutcome::Passed,
+                    crate::models::TestOutcome::Passed,
+                ] {
+                    context.record_flakiness_outcome_for_test("test_stable", outcome);
+                }
+                for outcome in [
+                    crate::models::TestOutcome::Failed,
+                    crate::models::TestOutcome::Failed,
+                ] {
+                    context.record_flakiness_outcome_for_test("test_unstable", outcome);
+                }
+            }
+
+            let response = DaemonServer::process_request(
+                Request::GetFlakinessReport {
+                    context_id: context_id.clone(),
+                },
+                &storage,
+                &contexts,
+            )
+            .await;
+
+            match response {
+                Response::FlakinessReport {
+                    flaky_tests,
+                    unstable_tests,
+                    stable_count,
+                    total_tracked,
+                } => {
+                    assert_eq!(stable_count, 1);
+                    assert_eq!(total_tracked, 3);
+                    assert_eq!(flaky_tests.len(), 1);
+                    assert_eq!(unstable_tests.len(), 1);
+                    let flaky = &flaky_tests[0];
+                    assert_eq!(flaky.node_id, "test_flaky");
+                    assert!((flaky.failure_rate - (1.0 / 3.0)).abs() < f64::EPSILON);
+                    let unstable = &unstable_tests[0];
+                    assert_eq!(unstable.node_id, "test_unstable");
+                    assert_eq!(unstable.failure_rate, 1.0);
+                }
+                other => panic!("Unexpected flakiness response: {:?}", other),
+            }
+        });
     }
 
     #[test]

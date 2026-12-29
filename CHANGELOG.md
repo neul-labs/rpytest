@@ -15,6 +15,7 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ### Fixed
 
+- The daemon's flakiness report returns recorded test data instead of an empty report.
 - A daemon started by the CLI writes its output to `rpytest.log` in the
   runtime directory (`$XDG_RUNTIME_DIR` or the temp dir) instead of
   discarding it; connect failures and `--daemon-status` show the path (#62)

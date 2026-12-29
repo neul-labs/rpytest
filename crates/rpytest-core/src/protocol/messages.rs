@@ -493,6 +493,19 @@ pub struct FlakinessInfo {
     pub consecutive_passes: u32,
 }
 
+/// Summary of all tracked test flakiness in a repository.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct FlakinessReport {
+    /// Tests identified as flaky.
+    pub flaky_tests: Vec<FlakinessInfo>,
+    /// Tests with failures that are not yet considered flaky.
+    pub unstable_tests: Vec<FlakinessInfo>,
+    /// Number of tests with no recorded failures.
+    pub stable_count: usize,
+    /// Total number of tracked tests.
+    pub total_tracked: usize,
+}
+
 /// Error codes for categorizing failures.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
