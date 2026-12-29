@@ -112,7 +112,6 @@ fn test_failed_first_flags() {
     cmd.assert().success();
 }
 
-// Integration test that requires daemon - marked as ignored by default
 #[test]
 #[ignore = "Requires the compiled rpytest-daemon and Python with pytest"]
 fn json_run_emits_one_document_with_all_test_results() {
@@ -122,11 +121,9 @@ fn json_run_emits_one_document_with_all_test_results() {
         "def test_failure():\n    assert 1 == 2\n",
     )
     .unwrap();
-    let runtime = TempDir::new().unwrap();
     let output = Command::cargo_bin("rpytest")
         .unwrap()
         .current_dir(temp.path())
-        .env("XDG_RUNTIME_DIR", runtime.path())
         .args(["--json", "--rootdir", temp.path().to_str().unwrap()])
         .output()
         .unwrap();
@@ -144,11 +141,9 @@ fn json_run_emits_one_document_with_all_test_results() {
 #[ignore = "Requires the compiled rpytest-daemon and Python with pytest"]
 fn json_collect_only_emits_node_ids_without_human_stdout() {
     let temp = create_test_project();
-    let runtime = TempDir::new().unwrap();
     let output = Command::cargo_bin("rpytest")
         .unwrap()
         .current_dir(temp.path())
-        .env("XDG_RUNTIME_DIR", runtime.path())
         .args([
             "--collect-only",
             "--json",
@@ -169,6 +164,7 @@ fn json_collect_only_emits_node_ids_without_human_stdout() {
     assert!(report["tests"][0].as_str().unwrap().contains("test_"));
 }
 
+// Integration test that requires daemon - marked as ignored by default
 #[test]
 #[ignore = "Requires daemon to be running"]
 fn test_collect_only_with_daemon() {
