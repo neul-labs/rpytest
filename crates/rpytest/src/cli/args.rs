@@ -6,6 +6,17 @@ use clap::{ArgAction, Parser};
 
 use crate::config::Config;
 
+// Keep in sync with `UNMODELLED_KEYS` in the daemon's `pytest_config` module.
+const UNMODELLED_OVERRIDE_INI_KEYS: &[&str] = &[
+    "python_files",
+    "python_classes",
+    "python_functions",
+    "norecursedirs",
+    "collect_imported_tests",
+    "disable_test_id_escaping_and_forfeit_all_rights_to_community_support",
+    "consider_namespace_packages",
+];
+
 /// Rust-powered, drop-in replacement for pytest.
 #[derive(Parser, Debug, Clone)]
 #[command(
@@ -279,13 +290,28 @@ impl Cli {
         }
     }
 
+    /// Discovery options forwarded to pytest for execution but not native collection.
+    pub fn unmodelled_override_ini_keys(&self) -> Vec<&str> {
+        let mut keys = Vec::new();
+        for override_value in &self.override_ini {
+            let Some((key, _)) = override_value.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            if UNMODELLED_OVERRIDE_INI_KEYS.contains(&key) && !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        keys
+    }
+
     /// Flags that are parsed but not acted on yet, by the name a user types.
     ///
     /// A flag left at its default is not listed. This is the one place that
     /// knows which flags are only accepted for compatibility; `main` warns
     /// about each one that is set.
     pub fn unimplemented_flags(&self) -> Vec<&'static str> {
-        let checks: [(&'static str, bool); 24] = [
+        let checks: [(&'static str, bool); 23] = [
             ("--lf", self.last_failed),
             ("--ff", self.failed_first),
             ("--nf", self.new_first),
@@ -293,7 +319,6 @@ impl Cli {
             ("-r", self.report_summary.is_some()),
             ("--ignore", !self.ignore.is_empty()),
             ("--ignore-glob", !self.ignore_glob.is_empty()),
-            ("--override-ini", !self.override_ini.is_empty()),
             ("-p", !self.plugins.is_empty()),
             ("--durations", self.durations.is_some()),
             ("--durations-min", self.durations_min.is_some()),
@@ -583,10 +608,20 @@ mod tests {
 
     #[test]
     fn parse_override_ini() {
-        let cli =
-            Cli::try_parse_from(["rpytest", "-o", "addopts=-v", "-o", "testpaths=tests"]).unwrap();
+        let cli = Cli::try_parse_from([
+            "rpytest",
+            "-o",
+            "addopts=-v",
+            "-o",
+            "python_files=check_*.py",
+        ])
+        .unwrap();
 
-        assert_eq!(cli.override_ini, vec!["addopts=-v", "testpaths=tests"]);
+        assert_eq!(
+            cli.override_ini,
+            vec!["addopts=-v", "python_files=check_*.py"]
+        );
+        assert_eq!(cli.unmodelled_override_ini_keys(), vec!["python_files"]);
     }
 
     fn next_seed(seed: &mut u64) -> u64 {
@@ -757,6 +792,8 @@ mod tests {
             "b",
             "--reruns",
             "2",
+            "-o",
+            "junit_suite_name=api",
         ])
         .unwrap();
         assert_eq!(

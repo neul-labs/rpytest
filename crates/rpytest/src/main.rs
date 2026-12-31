@@ -72,6 +72,14 @@ fn main() -> Result<()> {
         );
     }
 
+    let unmodelled_overrides = cli.unmodelled_override_ini_keys();
+    if !unmodelled_overrides.is_empty() {
+        eprintln!(
+            "rpytest: warning: -o overrides for {} are passed to pytest during execution, but native collection does not apply these discovery settings yet",
+            unmodelled_overrides.join(", ")
+        );
+    }
+
     // Initialize logging. Log lines are diagnostics, not results: they go to
     // stderr so stdout stays parseable, and routine INFO lines only show with -v.
     tracing_subscriber::fmt()
@@ -806,6 +814,7 @@ async fn handle_run(cli: &Cli, root: &std::path::Path, filter: &TestFilter) -> R
             junit_dir: reports.as_ref().map(|dir| dir.path().to_owned()),
             tb: cli.tb.clone(),
             runxfail: cli.runxfail,
+            override_ini: cli.override_ini.clone(),
         })
         .await?;
 
@@ -1169,6 +1178,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 junit_dir: None,
                 tb: cli.tb.clone(),
                 runxfail: cli.runxfail,
+                override_ini: cli.override_ini.clone(),
             })
             .await?;
 
@@ -1267,6 +1277,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            override_ini: cli.override_ini.clone(),
                         })
                         .await;
 
@@ -1396,6 +1407,7 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                             junit_dir: None,
                             tb: cli.tb.clone(),
                             runxfail: cli.runxfail,
+                            override_ini: cli.override_ini.clone(),
                         })
                         .await;
 
