@@ -33,6 +33,9 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
   `PATH` or under its platform-specific name (#21)
 - Embedded-python runs no longer interleave when two start at once, which
   broke output capture with "I/O operation on closed file" (#77)
+- The run summary counts xfailed and xpassed tests, as pytest does
+  (`1 passed, 2 xfailed, 1 xpassed`). They do not fail the run; a strict
+  xfail that passes still counts as failed (#80)
 - The CLI's log lines go to stderr, so stdout carries only results; routine
   INFO lines are shown with `-v`, debug lines with `-vv` (#61)
 - One unknown node ID no longer turns a whole pytest batch into errors: the

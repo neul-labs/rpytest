@@ -481,6 +481,8 @@ impl RepoContext {
         let mut failed = 0;
         let mut skipped = 0;
         let mut errors = 0;
+        let mut xfailed = 0;
+        let mut xpassed = 0;
 
         for result in &results {
             // Update duration history
@@ -522,12 +524,10 @@ impl RepoContext {
                 TestOutcome::Failed => failed += 1,
                 TestOutcome::Skipped => skipped += 1,
                 TestOutcome::Error => errors += 1,
-                TestOutcome::Xfail => {
-                    // Expected failure that failed - don't count as passed or failed
-                }
-                TestOutcome::Xpass => {
-                    // Expected failure that passed - don't count as passed to match pytest behavior
-                }
+                // pytest reports a strict xfail that passes as failed, so an
+                // xpass here never fails the run.
+                TestOutcome::Xfail => xfailed += 1,
+                TestOutcome::Xpass => xpassed += 1,
             }
         }
 
@@ -545,11 +545,13 @@ impl RepoContext {
             .collect();
 
         Ok(RunSummary {
-            total: passed + failed + skipped + errors,
+            total: passed + failed + skipped + errors + xfailed + xpassed,
             passed,
             failed,
             skipped,
             errors,
+            xfailed,
+            xpassed,
             duration_ms,
             problems,
             report,
