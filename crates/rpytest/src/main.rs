@@ -183,7 +183,6 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
             execution_mode: Some(cli.execution_mode.clone()),
         })
         .await?;
-
     let context_id = match response {
         Response::ContextReady {
             context_id,
@@ -211,12 +210,14 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
     // Collect tests (force collection for collect-only mode)
     output.info("Collecting tests...");
+    let collect_started = std::time::Instant::now();
     let collect_response = client
         .send(&Request::Collect {
             context_id: context_id.clone(),
             force: true,
         })
         .await?;
+    let collect_duration_secs = collect_started.elapsed().as_secs_f64();
 
     match collect_response {
         Response::CollectionComplete {
@@ -264,9 +265,8 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 filtered_ids.len(),
                 cli.paths
             );
-            output.info(&format!("Collected {} tests:", filtered_ids.len()));
-            for node_id in &filtered_ids {
-                println!("  {}", node_id);
+            for line in collect_only_lines(&filtered_ids, collect_duration_secs) {
+                println!("{}", line);
             }
         }
         Response::Error { code, message } => {
@@ -279,6 +279,20 @@ async fn handle_collect_only(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
     manager.disconnect().await?;
     Ok(())
+}
+
+/// Format collect-only stdout like `pytest --collect-only -q`.
+fn collect_only_lines(node_ids: &[String], duration_secs: f64) -> Vec<String> {
+    let mut lines = node_ids.to_vec();
+    lines.push(String::new());
+    let noun = if node_ids.len() == 1 { "test" } else { "tests" };
+    lines.push(format!(
+        "{} {} collected in {:.2}s",
+        node_ids.len(),
+        noun,
+        duration_secs
+    ));
+    lines
 }
 
 async fn handle_verify_dropin(cli: &Cli, root: &std::path::Path) -> Result<()> {
@@ -1446,6 +1460,40 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collect_only_lines_match_pytest_quiet_output() {
+        let ids = vec![
+            "tests/test_a.py::test_one".to_string(),
+            "tests/test_b.py::test_two".to_string(),
+        ];
+        assert_eq!(
+            collect_only_lines(&ids, 0.12),
+            vec![
+                "tests/test_a.py::test_one",
+                "tests/test_b.py::test_two",
+                "",
+                "2 tests collected in 0.12s"
+            ]
+        );
+    }
+
+    #[test]
+    fn collect_only_lines_use_singular_for_one_test() {
+        let ids = vec!["tests/test_a.py::test_one".to_string()];
+        assert_eq!(
+            collect_only_lines(&ids, 0.03),
+            vec!["tests/test_a.py::test_one", "", "1 test collected in 0.03s"]
+        );
+    }
+
+    #[test]
+    fn collect_only_lines_report_empty_collections() {
+        assert_eq!(
+            collect_only_lines(&[], 0.0),
+            vec!["", "0 tests collected in 0.00s"]
+        );
+    }
 
     #[test]
     fn log_level_follows_verbosity() {

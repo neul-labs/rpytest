@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- `--collect-only` prints bare node IDs and pytest's `N tests collected` summary line.
+
 ### Added
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
