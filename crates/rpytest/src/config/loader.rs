@@ -179,8 +179,8 @@ fn load_pyproject_config(path: &Path) -> Result<Config, ConfigError> {
     let content =
         std::fs::read_to_string(path).map_err(|e| ConfigError::ReadError(path.to_path_buf(), e))?;
 
-    let toml_value: toml::Value = content
-        .parse()
+    // toml 1.x: str::parse::<Value> reads a single value; documents use from_str.
+    let toml_value: toml::Value = toml::from_str(&content)
         .map_err(|e: toml::de::Error| ConfigError::ParseError(path.to_path_buf(), e.to_string()))?;
 
     let mut config = Config::new();

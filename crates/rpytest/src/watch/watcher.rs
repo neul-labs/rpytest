@@ -7,7 +7,9 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use notify::{RecommendedWatcher, RecursiveMode};
-use notify_debouncer_mini::{new_debouncer, DebouncedEvent, Debouncer};
+use notify_debouncer_mini::{
+    new_debouncer, DebounceEventResult, DebouncedEvent, DebouncedEventBatch, Debouncer,
+};
 use thiserror::Error;
 use tracing::{debug, info};
 
@@ -50,7 +52,7 @@ pub struct FileWatcher {
     /// Debouncer handle.
     _debouncer: Debouncer<RecommendedWatcher>,
     /// Receiver for events.
-    receiver: Receiver<Result<Vec<DebouncedEvent>, notify::Error>>,
+    receiver: Receiver<DebounceEventResult>,
     /// Patterns to ignore.
     ignore_patterns: Vec<String>,
 }
@@ -108,27 +110,38 @@ impl FileWatcher {
             None => self.receiver.recv().ok(),
         };
 
-        result.and_then(|res| res.ok()).map(|debounced_events| {
-            debounced_events
-                .into_iter()
-                .filter_map(|e| self.convert_event(e))
-                .collect()
-        })
+        result
+            .and_then(|res| res.ok())
+            .map(|batch| self.convert_batch(batch))
     }
 
     /// Poll for changes without blocking.
     pub fn poll_changes(&self) -> Vec<WatchEvent> {
         let mut events = Vec::new();
 
-        while let Ok(Ok(debounced_events)) = self.receiver.try_recv() {
-            for e in debounced_events {
-                if let Some(event) = self.convert_event(e) {
-                    events.push(event);
-                }
-            }
+        while let Ok(Ok(batch)) = self.receiver.try_recv() {
+            events.extend(self.convert_batch(batch));
         }
 
         events
+    }
+
+    /// Convert a debounced batch to watch events.
+    ///
+    /// A rescan means events were missed, so it is reported as a change to the
+    /// watched root, which makes watch mode rerun.
+    fn convert_batch(&self, batch: DebouncedEventBatch) -> Vec<WatchEvent> {
+        match batch {
+            DebouncedEventBatch::Events(events) => events
+                .into_iter()
+                .filter_map(|e| self.convert_event(e))
+                .collect(),
+            // Rescan, and any batch kind added later.
+            _ => vec![WatchEvent {
+                path: self.root.clone(),
+                kind: WatchEventKind::Modified,
+            }],
+        }
     }
 
     /// Convert a debounced event to a watch event.

@@ -328,7 +328,7 @@ fn parse_ini_section(text: &str, section: &str) -> Option<HashMap<String, Vec<St
 
 /// Read `[tool.pytest.ini_options]`, or pytest 9's native `[tool.pytest]`.
 fn parse_pyproject(text: &str) -> Option<HashMap<String, Vec<String>>> {
-    let doc: toml::Value = text.parse().ok()?;
+    let doc: toml::Value = toml::from_str(text).ok()?;
     let pytest = doc.get("tool")?.get("pytest")?;
     let table = match pytest.get("ini_options") {
         Some(ini) => ini.as_table()?,

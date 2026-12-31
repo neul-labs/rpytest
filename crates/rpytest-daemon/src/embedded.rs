@@ -298,7 +298,7 @@ pub struct EmbeddedExecutor {
 impl EmbeddedExecutor {
     /// Create a new embedded executor with optional python_path for virtualenv support.
     pub fn new(python_path: Option<PathBuf>) -> Result<Self> {
-        // MUST happen before any Python::with_gil() call, otherwise the
+        // MUST happen before any Python::attach() call, otherwise the
         // interpreter can't find the stdlib and aborts with a fatal error.
         ensure_pythonhome();
 
@@ -322,7 +322,7 @@ impl EmbeddedExecutor {
 
     /// Initialize embedded Python and validate environment.
     fn initialize(&mut self) -> Result<()> {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             // Get Python version
             let version = py.version_info();
             self.python_version = Some((version.major, version.minor, version.patch));
@@ -340,7 +340,7 @@ impl EmbeddedExecutor {
             self.setup_python_path(py)?;
 
             // THEN: Verify pytest is available (now it can be found in venv)
-            py.import_bound("pytest").map_err(|e| {
+            py.import("pytest").map_err(|e| {
                 DaemonError::Other(format!("pytest not installed or not importable: {}", e))
             })?;
 
@@ -363,7 +363,7 @@ impl EmbeddedExecutor {
     /// Note: Handles version mismatches by scanning for any pythonX.Y directory
     fn setup_python_path(&self, py: Python) -> Result<()> {
         let sys = py
-            .import_bound("sys")
+            .import("sys")
             .map_err(|e| DaemonError::Other(format!("Failed to import sys: {}", e)))?;
 
         let path = sys
@@ -371,7 +371,7 @@ impl EmbeddedExecutor {
             .map_err(|e| DaemonError::Other(format!("Failed to get sys.path: {}", e)))?;
 
         let path_list: &Bound<PyList> = path
-            .downcast()
+            .cast()
             .map_err(|e| DaemonError::Other(format!("sys.path is not a list: {}", e)))?;
 
         // Priority 1: Use stored python_path to derive site-packages
@@ -440,9 +440,9 @@ impl EmbeddedExecutor {
     /// Clear test modules from sys.modules to ensure fresh imports.
     /// OPTIMIZED: Only clears modules we KNOW are test-related (O(test_paths) instead of O(all_modules))
     fn clear_test_modules(py: Python, test_paths: &[&str]) -> PyResult<()> {
-        let sys = py.import_bound("sys")?;
+        let sys = py.import("sys")?;
         let modules_attr = sys.getattr("modules")?;
-        let modules: &Bound<PyDict> = modules_attr.downcast()?;
+        let modules: &Bound<PyDict> = modules_attr.cast()?;
 
         // Pre-allocate for efficiency
         let mut keys_to_remove = Vec::with_capacity(test_paths.len() * 2);
@@ -488,7 +488,7 @@ impl EmbeddedExecutor {
 
     /// Reset signal handlers to defaults.
     fn reset_signal_handlers(py: Python) -> PyResult<()> {
-        let signal = py.import_bound("signal")?;
+        let signal = py.import("signal")?;
 
         // Reset SIGALRM (used by pytest-timeout)
         if let (Ok(sigalrm), Ok(sig_dfl)) = (signal.getattr("SIGALRM"), signal.getattr("SIG_DFL")) {
@@ -506,7 +506,7 @@ impl EmbeddedExecutor {
 
     /// Reset asyncio event loop for clean state.
     fn reset_asyncio(py: Python) -> PyResult<()> {
-        if let Ok(asyncio) = py.import_bound("asyncio") {
+        if let Ok(asyncio) = py.import("asyncio") {
             // Create a fresh event loop
             if let Ok(new_loop) = asyncio.call_method0("new_event_loop") {
                 let _ = asyncio.call_method1("set_event_loop", (new_loop,));
@@ -518,7 +518,7 @@ impl EmbeddedExecutor {
 
     /// Check if pytest-xdist is available.
     fn is_xdist_available(py: Python) -> bool {
-        py.import_bound("xdist").is_ok()
+        py.import("xdist").is_ok()
     }
 
     /// Get or create the cached plugin class to avoid recompiling Python on every run.
@@ -527,11 +527,13 @@ impl EmbeddedExecutor {
             return Ok(cached.bind(py).clone());
         }
 
-        let plugin_module = PyModule::from_code_bound(
+        let code = std::ffi::CString::new(COLLECTOR_PLUGIN)
+            .map_err(|e| DaemonError::Other(format!("Invalid plugin source: {}", e)))?;
+        let plugin_module = PyModule::from_code(
             py,
-            COLLECTOR_PLUGIN,
-            "rpytest_collector_plugin.py",
-            "rpytest_collector_plugin",
+            &code,
+            c"rpytest_collector_plugin.py",
+            c"rpytest_collector_plugin",
         )
         .map_err(|e| DaemonError::Other(format!("Failed to compile plugin module: {}", e)))?;
 
@@ -558,7 +560,7 @@ impl EmbeddedExecutor {
 
         // Taken before the GIL, so a waiting thread does not hold the GIL.
         let _run = RUN_LOCK.lock();
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             // Cleanup from previous runs
             let test_paths: Vec<&str> = node_ids
                 .iter()
@@ -623,20 +625,20 @@ impl EmbeddedExecutor {
             )?);
 
             // Convert args to Python list
-            let py_args = PyList::new_bound(py, &args);
+            let py_args = PyList::new(py, &args)?;
 
             // Create plugins list
-            let plugins = PyList::new_bound(py, [plugin_instance]);
+            let plugins = PyList::new(py, [plugin_instance])?;
 
             // Import pytest and run
             let pytest = py
-                .import_bound("pytest")
+                .import("pytest")
                 .map_err(|e| DaemonError::Other(format!("Failed to import pytest: {}", e)))?;
 
             debug!("Running pytest with {} tests", node_ids.len());
 
             // Call pytest.main(args, plugins=[plugin])
-            let kwargs = PyDict::new_bound(py);
+            let kwargs = PyDict::new(py);
             kwargs
                 .set_item("plugins", plugins)
                 .map_err(|e| DaemonError::Other(format!("Failed to set plugins kwarg: {}", e)))?;
@@ -710,7 +712,7 @@ impl EmbeddedExecutor {
         // crashing the entire daemon; instead we return false and let
         // the caller fall back to subprocess mode.
         std::panic::catch_unwind(|| {
-            Python::with_gil(|py| {
+            Python::attach(|py| {
                 // Check Python version
                 let version = py.version_info();
                 if version.major < 3 || (version.major == 3 && version.minor < 8) {
@@ -718,7 +720,7 @@ impl EmbeddedExecutor {
                 }
 
                 // Check pytest is importable
-                py.import_bound("pytest").is_ok()
+                py.import("pytest").is_ok()
             })
         })
         .unwrap_or_else(|_| {
@@ -806,7 +808,7 @@ mod tests {
 
     #[test]
     fn test_rust_result_collector() {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let collector = Py::new(py, RustResultCollector::new()).unwrap();
             let collector_ref = collector.borrow(py);
 
@@ -828,7 +830,7 @@ mod tests {
 
     #[test]
     fn test_rust_result_collector_multiple() {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let collector = Py::new(py, RustResultCollector::new()).unwrap();
             let collector_ref = collector.borrow(py);
 
@@ -863,7 +865,7 @@ mod tests {
 
     #[test]
     fn test_rust_result_collector_take_clears() {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let collector = Py::new(py, RustResultCollector::new()).unwrap();
             let collector_ref = collector.borrow(py);
 
@@ -886,7 +888,7 @@ mod tests {
 
     #[test]
     fn test_rust_result_collector_outcomes() {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let collector = Py::new(py, RustResultCollector::new()).unwrap();
             let collector_ref = collector.borrow(py);
 
@@ -962,7 +964,7 @@ mod tests {
 
     #[test]
     fn test_duration_conversion() {
-        Python::with_gil(|py| {
+        Python::attach(|py| {
             let collector = Py::new(py, RustResultCollector::new()).unwrap();
             let collector_ref = collector.borrow(py);
 
