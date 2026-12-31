@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- Watch mode prints failure details and the short test summary, not just counts.
+
 ### Added
 
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
