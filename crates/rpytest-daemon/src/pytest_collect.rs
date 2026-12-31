@@ -57,7 +57,12 @@ impl Drop for TempDir {
 
 /// Collect `targets` (paths relative to `repo`) with pytest, or the whole
 /// suite as pytest would run it when `targets` is empty.
-pub fn collect(python: &Path, repo: &Path, targets: &[String]) -> Result<Vec<TestNode>> {
+pub fn collect(
+    python: &Path,
+    repo: &Path,
+    targets: &[String],
+    pytest_args: &[String],
+) -> Result<Vec<TestNode>> {
     let dir =
         TempDir(std::env::temp_dir().join(format!("rpytest-collect-{}", uuid::Uuid::new_v4())));
     std::fs::create_dir_all(&dir.0)?;
@@ -79,6 +84,7 @@ pub fn collect(python: &Path, repo: &Path, targets: &[String]) -> Result<Vec<Tes
         .env("PYTHONPATH", python_path)
         .env("RPYTEST_COLLECT_OUTPUT", &output_path)
         .args(["-m", "pytest", "--collect-only", "-q", "-p", PLUGIN_MODULE])
+        .args(pytest_args)
         .args(targets);
     debug!("Collecting with pytest: {:?}", command);
     let output = command.output().map_err(|e| {
@@ -155,5 +161,55 @@ mod tests {
         assert_eq!(node.node_id, "tests/test_a.py::TestX::test_y[a/b-1]");
         assert!(node.xfail);
         assert!(!node.skip);
+    }
+
+    #[test]
+    fn collect_forwards_plugin_options_to_pytest() {
+        let python = PathBuf::from("python3");
+        let available = Command::new(&python)
+            .args(["-m", "pytest", "--version"])
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false);
+        if !available {
+            return;
+        }
+
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::write(
+            repo.path().join("conftest.py"),
+            r#"
+def pytest_addoption(parser):
+    for option in ("--ds", "--cov"):
+        try:
+            parser.addoption(option, action="store")
+        except ValueError:
+            pass
+
+def pytest_configure(config):
+    assert config.getoption("--ds") == "test_settings"
+    cov = config.getoption("--cov")
+    assert cov == "src" or cov == ["src"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(
+            repo.path().join("test_settings.py"),
+            "SECRET_KEY = 'test'\nINSTALLED_APPS = []\n",
+        )
+        .unwrap();
+        std::fs::write(
+            repo.path().join("test_plugin_args.py"),
+            "def test_plugin_args_are_available_during_collection(): pass\n",
+        )
+        .unwrap();
+
+        let args = vec!["--cov=src".to_string(), "--ds=test_settings".to_string()];
+        let nodes = collect(&python, repo.path(), &[], &args).unwrap();
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(
+            nodes[0].node_id,
+            "test_plugin_args.py::test_plugin_args_are_available_during_collection"
+        );
     }
 }

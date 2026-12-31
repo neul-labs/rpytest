@@ -83,6 +83,7 @@ const NEUTRAL_OPTIONS: &[&str] = &[
     "--cov-fail-under",
     "--cov-append",
     "--cov-context",
+    "--hypothesis-seed",
     "--no-cov",
     "--no-cov-on-fail",
     "-n",
@@ -132,6 +133,7 @@ const OPTIONS_WITH_VALUE: &[&str] = &[
     "--cov-config",
     "--cov-fail-under",
     "--cov-context",
+    "--hypothesis-seed",
     "-n",
     "--numprocesses",
     "--dist",
@@ -218,6 +220,13 @@ impl PytestConfig {
         }
         None
     }
+
+    /// Whether extra CLI/plugin arguments require pytest's own collection.
+    pub fn needs_pytest_with_args(&self, args: &[String]) -> Option<String> {
+        self.needs_pytest().or_else(|| {
+            unmodelled_option(args).map(|option| format!("command line contains `{}`", option))
+        })
+    }
 }
 
 /// The first argument that may change which tests exist or their IDs.
@@ -280,6 +289,7 @@ fn split_args(text: &str) -> Vec<String> {
             }
         }
     }
+
     if in_token {
         args.push(current);
     }
@@ -443,6 +453,22 @@ mod tests {
             let cfg = config("pytest.ini", &format!("[pytest]\naddopts = {}\n", addopts));
             assert_eq!(cfg.needs_pytest(), None, "{addopts}");
         }
+    }
+
+    #[test]
+    fn plugin_arguments_force_pytest_collection_only_when_not_neutral() {
+        let config = PytestConfig::default();
+        assert_eq!(
+            config.needs_pytest_with_args(&["--cov=src".to_string()]),
+            None
+        );
+        assert_eq!(
+            config.needs_pytest_with_args(&["--timeout=30".to_string()]),
+            None
+        );
+        assert!(config
+            .needs_pytest_with_args(&["--ds=settings".to_string()])
+            .is_some());
     }
 
     #[test]
