@@ -162,9 +162,7 @@ rpytest --no-header
 
 ### `-l`, `--showlocals`
 
-> **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.
-
-Show local variables in tracebacks.
+Show local variables in pytest tracebacks.
 
 ```bash
 rpytest -l
