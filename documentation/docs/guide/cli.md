@@ -73,6 +73,16 @@ rpytest -n auto                      # Auto-detect CPUs
 rpytest -n 1                         # Sequential (single worker)
 ```
 
+### `--dist` MODE
+
+Select pytest-xdist's distribution mode when using multiple workers. rpytest
+keeps its existing `loadscope` default; use `loadgroup` for tests marked with
+`pytest.mark.xdist_group`.
+
+```bash
+rpytest -n 4 --dist loadgroup
+```
+
 ### `--lf`, `--last-failed`
 
 > **Not yet implemented.** rpytest accepts this flag and prints a warning on stderr, but does not act on it yet.

@@ -57,7 +57,7 @@ Planned (accepted, not yet implemented):
 
 | Flag | Status | Alternative |
 |------|--------|-------------|
-| `--dist` | Not needed | Sharding is not yet implemented |
+| `--dist` | Supported with pytest-xdist | Use `--dist loadgroup` with `xdist_group`; `loadscope` remains the default |
 | `--boxed` | Not supported | Default isolation |
 | `--forked` | Not supported | Use subprocess workers |
 | `--cov` | Plugin-based | Use pytest directly |
@@ -102,7 +102,7 @@ These plugins work but may have limitations:
 
 | Plugin | Notes |
 |--------|-------|
-| pytest-xdist | Use rpytest's native `-n` instead |
+| pytest-xdist | Use rpytest's native `-n`; `--dist loadgroup` is supported for `xdist_group` |
 | pytest-cov | Use directly with pytest |
 | pytest-html | Report generation may differ |
 | pytest-sugar | Terminal output different |
