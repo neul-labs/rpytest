@@ -70,6 +70,9 @@ pub enum Request {
         /// pytest's `--runxfail`; `false` leaves xfail marks in place.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         runxfail: bool,
+        /// pytest's `--strict-markers`; false leaves marker validation unchanged.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        strict_markers: bool,
     },
 
     /// List tests matching filters (without running).
@@ -518,8 +521,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn run_without_runxfail_decodes_as_false() {
-        // A request from an older CLI has no runxfail field.
+    fn run_without_optional_execution_flags_decodes_as_false() {
+        // A request from an older CLI has none of the newer optional fields.
         let old = serde_json::json!({
             "type": "run",
             "context_id": "ctx-123",
@@ -529,7 +532,14 @@ mod tests {
         });
         let decoded: Request = serde_json::from_value(old).unwrap();
         match decoded {
-            Request::Run { runxfail, .. } => assert!(!runxfail),
+            Request::Run {
+                runxfail,
+                strict_markers,
+                ..
+            } => {
+                assert!(!runxfail);
+                assert!(!strict_markers);
+            }
             other => panic!("expected Run, got {:?}", other),
         }
 
@@ -541,10 +551,12 @@ mod tests {
             junit_dir: None,
             tb: None,
             runxfail: false,
+            strict_markers: false,
         };
         let encoded = rmp_serde::to_vec_named(&off).unwrap();
         let value: serde_json::Value = rmp_serde::from_slice(&encoded).unwrap();
         assert!(value.get("runxfail").is_none());
+        assert!(value.get("strict_markers").is_none());
     }
 
     #[test]
@@ -568,6 +580,7 @@ mod tests {
                 junit_dir: None,
                 tb: Some("short".to_string()),
                 runxfail: true,
+                strict_markers: true,
             },
             Request::List {
                 context_id: "ctx-123".to_string(),

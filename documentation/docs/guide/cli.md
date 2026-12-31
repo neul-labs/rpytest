@@ -44,6 +44,14 @@ rpytest -m "not slow"                # Tests NOT marked slow
 rpytest -m "(smoke or api) and not flaky"
 ```
 
+### `--strict-markers`
+
+Treat unknown marker names as errors, matching pytest's strict marker validation.
+
+```bash
+rpytest --strict-markers
+```
+
 ## Execution Control
 
 ### `-x`, `--exitfirst`

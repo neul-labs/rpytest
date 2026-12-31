@@ -10,6 +10,8 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ### Added
 
+- Support `--strict-markers` and pass it through to pytest in every execution mode.
+
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
   they were not marked (#144)
 

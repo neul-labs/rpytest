@@ -860,6 +860,12 @@ mod tests {
     use std::fs;
     use tempfile::TempDir;
 
+    #[test]
+    fn strict_markers_is_preserved_in_pytest_argv() {
+        let args = pytest_args(&["--strict-markers".to_string()], None).unwrap();
+        assert_eq!(args, vec!["--strict-markers"]);
+    }
+
     #[tokio::test]
     async fn test_run_simple_test() {
         let pytest_available = AsyncCommand::new("python")

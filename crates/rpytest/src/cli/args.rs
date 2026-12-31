@@ -75,6 +75,10 @@ pub struct Cli {
     )]
     pub tb: Option<String>,
 
+    /// Treat unregistered pytest markers as errors.
+    #[arg(long = "strict-markers")]
+    pub strict_markers: bool,
+
     /// Report xfail-marked tests as if they were not marked.
     #[arg(long = "runxfail")]
     pub runxfail: bool,
@@ -487,6 +491,16 @@ mod tests {
         assert!(cli.unimplemented_flags().is_empty());
         let cli = Cli::try_parse_from(["rpytest"]).unwrap();
         assert!(!cli.runxfail);
+    }
+
+    #[test]
+    fn parse_strict_markers() {
+        let cli = Cli::try_parse_from(["rpytest", "--strict-markers"]).unwrap();
+        assert!(cli.strict_markers);
+        assert!(cli.unimplemented_flags().is_empty());
+
+        let cli = Cli::try_parse_from(["rpytest"]).unwrap();
+        assert!(!cli.strict_markers);
     }
 
     #[test]

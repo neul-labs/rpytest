@@ -1,6 +1,6 @@
 //! IPC server using NNG for communication with the CLI.
 
-use crate::context::RepoContext;
+use crate::context::{PytestRunOptions, RepoContext};
 use crate::error::{DaemonError, Result};
 use crate::models::{DaemonConfig, ExecutionMode, TestNode};
 use crate::storage::DaemonStorage;
@@ -388,6 +388,7 @@ impl DaemonServer {
                 junit_dir,
                 tb,
                 runxfail,
+                strict_markers,
             } => {
                 // Get the Arc, then release the map lock before locking the context
                 // This prevents the race condition where context was removed/reinserted
@@ -399,7 +400,17 @@ impl DaemonServer {
                 if let Some(context_arc) = context_arc {
                     let mut context = context_arc.lock().await;
                     let run_result = context
-                        .run_tests_with_junit(&node_ids, workers, maxfail, junit_dir, tb, runxfail)
+                        .run_tests_with_junit(
+                            &node_ids,
+                            workers,
+                            maxfail,
+                            PytestRunOptions {
+                                junit_dir,
+                                tb,
+                                runxfail,
+                                strict_markers,
+                            },
+                        )
                         .await;
 
                     match run_result {
@@ -658,6 +669,7 @@ mod tests {
                     junit_dir: None,
                     tb: None,
                     runxfail: false,
+                    strict_markers: false,
                 },
                 &storage,
                 &contexts,
