@@ -286,6 +286,9 @@ pub enum Response {
         /// Failed and errored tests, with pytest's message when there is one.
         #[serde(default)]
         problems: Vec<TestResultInfo>,
+        /// All test results, including passed and skipped tests.
+        #[serde(default)]
+        results: Vec<TestResultInfo>,
         /// pytest's ERRORS and FAILURES sections, in the `--tb` style.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         report: Option<String>,
@@ -602,6 +605,26 @@ mod tests {
     }
 
     #[test]
+    fn run_complete_from_older_daemon_defaults_to_no_full_results() {
+        let encoded = serde_json::json!({
+            "type": "run_complete",
+            "total": 1,
+            "passed": 1,
+            "failed": 0,
+            "skipped": 0,
+            "errors": 0,
+            "duration_ms": 10,
+            "problems": [],
+        });
+
+        let response: Response = serde_json::from_value(encoded).unwrap();
+        match response {
+            Response::RunComplete { results, .. } => assert!(results.is_empty()),
+            other => panic!("Unexpected response: {other:?}"),
+        }
+    }
+
+    #[test]
     fn response_roundtrip() {
         let responses = vec![
             Response::ContextReady {
@@ -643,6 +666,20 @@ mod tests {
                     duration_ms: 3,
                     message: Some("assert 0".to_string()),
                 }],
+                results: vec![
+                    TestResultInfo {
+                        node_id: "test.py::test_ok".to_string(),
+                        outcome: "passed".to_string(),
+                        duration_ms: 2,
+                        message: None,
+                    },
+                    TestResultInfo {
+                        node_id: "test.py::test_bad".to_string(),
+                        outcome: "failed".to_string(),
+                        duration_ms: 3,
+                        message: Some("assert 0".to_string()),
+                    },
+                ],
                 report: Some("___ test_bad ___\nassert 0".to_string()),
             },
             Response::ShutdownAck,

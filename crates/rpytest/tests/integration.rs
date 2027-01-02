@@ -112,6 +112,58 @@ fn test_failed_first_flags() {
     cmd.assert().success();
 }
 
+#[test]
+#[ignore = "Requires the compiled rpytest-daemon and Python with pytest"]
+fn json_run_emits_one_document_with_all_test_results() {
+    let temp = create_test_project();
+    fs::write(
+        temp.path().join("test_failure.py"),
+        "def test_failure():\n    assert 1 == 2\n",
+    )
+    .unwrap();
+    let output = Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .args(["--json", "--rootdir", temp.path().to_str().unwrap()])
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["total"], 3);
+    assert_eq!(report["summary"]["passed"], 2);
+    assert_eq!(report["summary"]["failed"], 1);
+    assert_eq!(report["tests"].as_array().unwrap().len(), 3);
+    assert!(String::from_utf8_lossy(&output.stdout).starts_with("{\n"));
+}
+
+#[test]
+#[ignore = "Requires the compiled rpytest-daemon and Python with pytest"]
+fn json_collect_only_emits_node_ids_without_human_stdout() {
+    let temp = create_test_project();
+    let output = Command::cargo_bin("rpytest")
+        .unwrap()
+        .current_dir(temp.path())
+        .args([
+            "--collect-only",
+            "--json",
+            "--rootdir",
+            temp.path().to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["total"], 2);
+    assert_eq!(report["tests"].as_array().unwrap().len(), 2);
+    assert!(report["tests"][0].as_str().unwrap().contains("test_"));
+}
+
 // Integration test that requires daemon - marked as ignored by default
 #[test]
 #[ignore = "Requires daemon to be running"]

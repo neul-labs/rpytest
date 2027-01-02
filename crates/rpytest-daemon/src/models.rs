@@ -148,6 +148,9 @@ pub struct RunSummary {
     /// Failed and errored tests, in run order.
     #[serde(default)]
     pub problems: Vec<TestResult>,
+    /// All executed tests, including passed and skipped tests.
+    #[serde(default)]
+    pub results: Vec<TestResult>,
     /// pytest's ERRORS and FAILURES sections, when the executor keeps them.
     #[serde(default)]
     pub report: Option<String>,
