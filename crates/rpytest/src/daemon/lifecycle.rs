@@ -44,7 +44,7 @@ impl Default for LifecycleConfig {
             .unwrap_or_else(std::env::temp_dir);
 
         Self {
-            socket_path: runtime_path.join("rpytest.sock"),
+            socket_path: rpytest_ipc::default_socket_path(),
             pid_file: runtime_path.join("rpytest.pid"),
             log_file: runtime_path.join("rpytest.log"),
             max_restarts: 3,
@@ -924,6 +924,41 @@ mod tests {
             .socket_path
             .to_string_lossy()
             .contains("rpytest.sock"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lifecycle_socket_path_matches_ipc_default_with_and_without_xdg_runtime_dir() {
+        use std::ffi::OsString;
+        use std::sync::Mutex;
+
+        static ENV_LOCK: Mutex<()> = Mutex::new(());
+        struct RestoreXdgRuntimeDir(Option<OsString>);
+        impl Drop for RestoreXdgRuntimeDir {
+            fn drop(&mut self) {
+                if let Some(value) = self.0.take() {
+                    std::env::set_var("XDG_RUNTIME_DIR", value);
+                } else {
+                    std::env::remove_var("XDG_RUNTIME_DIR");
+                }
+            }
+        }
+
+        let _lock = ENV_LOCK.lock().unwrap();
+        let _restore = RestoreXdgRuntimeDir(std::env::var_os("XDG_RUNTIME_DIR"));
+        let runtime_dir = tempfile::tempdir().unwrap();
+
+        std::env::set_var("XDG_RUNTIME_DIR", runtime_dir.path());
+        assert_eq!(
+            LifecycleConfig::default().socket_path,
+            rpytest_ipc::default_socket_path()
+        );
+
+        std::env::remove_var("XDG_RUNTIME_DIR");
+        assert_eq!(
+            LifecycleConfig::default().socket_path,
+            rpytest_ipc::default_socket_path()
+        );
     }
 
     #[test]
