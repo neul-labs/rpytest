@@ -12,6 +12,8 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 - `--json` / `--machine` writes one JSON document with run totals and per-test
   results to stdout; `--collect-only` includes collected node IDs (#25)
+- `-W`/`--pythonwarnings` is forwarded to pytest (repeatable) so warning
+  filters can be set from the CLI (#143)
 - `--runxfail` is passed to pytest, so xfail-marked tests are reported as if
   they were not marked (#144)
 
