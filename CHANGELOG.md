@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- Removed the unused `test_timeout_secs` executor setting.
+
 ### Added
 
 - `--json` / `--machine` writes one JSON document with run totals and per-test

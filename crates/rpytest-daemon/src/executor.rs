@@ -152,8 +152,6 @@ pub struct ExecutorConfig {
     pub maxfail: Option<u32>,
     /// Batch size for grouping tests
     pub batch_size: usize,
-    /// Timeout per test in seconds
-    pub test_timeout_secs: u64,
     /// Extra pytest arguments
     pub extra_args: Vec<String>,
     /// Emit one native pytest JUnit report per batch in this directory.
@@ -167,7 +165,6 @@ impl ExecutorConfig {
             workers: None,
             maxfail: None,
             batch_size: Self::optimal_batch_size(),
-            test_timeout_secs: 60,
             extra_args: Vec::new(),
             junit_dir: None,
         }
@@ -968,7 +965,6 @@ mod tests {
     fn test_executor_config_default() {
         let config = ExecutorConfig::new();
         assert!(config.batch_size > 0);
-        assert_eq!(config.test_timeout_secs, 60);
         assert!(config.workers.is_none());
         assert!(config.maxfail.is_none());
     }
