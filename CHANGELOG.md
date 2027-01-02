@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- `-q` hides the header and prints a plain summary line, matching pytest.
+
 ### Added
 
 - `--json` / `--machine` writes one JSON document with run totals and per-test
