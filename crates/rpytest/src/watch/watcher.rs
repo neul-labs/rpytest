@@ -21,6 +21,25 @@ pub enum WatchError {
     ChannelClosed,
 }
 
+/// Check if a file should trigger watch mode, using the watched root for config files.
+fn is_relevant_file(root: &Path, path: &Path) -> bool {
+    is_pytest_config_file(root, path) || path.extension().is_some_and(|ext| ext == "py")
+}
+
+/// Pytest configuration files affect collection only when they are at the watch root.
+fn is_pytest_config_file(root: &Path, path: &Path) -> bool {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let parent = path.parent().and_then(|parent| parent.canonicalize().ok());
+    if parent.as_deref() != Some(root.as_path()) {
+        return false;
+    }
+
+    matches!(
+        path.file_name().and_then(|name| name.to_str()),
+        Some("pytest.ini" | ".pytest.ini" | "pyproject.toml" | "setup.cfg" | "tox.ini")
+    )
+}
+
 /// Kind of file system event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WatchEventKind {
@@ -141,7 +160,7 @@ impl FileWatcher {
             return None;
         }
 
-        // Only watch Python files and conftest.py
+        // Only watch Python files and pytest configuration at the root.
         if !self.is_relevant_file(&path) {
             debug!("Skipping non-Python file: {}", path.display());
             return None;
@@ -182,12 +201,12 @@ impl FileWatcher {
 
     /// Check if a file is relevant for test execution.
     fn is_relevant_file(&self, path: &Path) -> bool {
-        let Some(ext) = path.extension() else {
-            // Check for files without extension (like conftest)
-            return path.file_name().map(|n| n == "conftest").unwrap_or(false);
-        };
+        is_relevant_file(&self.root, path)
+    }
 
-        ext == "py"
+    /// Check whether a changed file is a pytest config file at the watch root.
+    pub(crate) fn is_config_file(&self, path: &Path) -> bool {
+        is_pytest_config_file(&self.root, path)
     }
 
     /// Get the root directory being watched.
@@ -221,6 +240,45 @@ pub fn filter_source_files(events: Vec<WatchEvent>) -> Vec<WatchEvent> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pytest_config_files_at_the_watch_root_are_relevant() {
+        let root = tempfile::tempdir().unwrap();
+
+        for name in [
+            "pytest.ini",
+            ".pytest.ini",
+            "pyproject.toml",
+            "setup.cfg",
+            "tox.ini",
+        ] {
+            let path = root.path().join(name);
+            assert!(
+                is_relevant_file(root.path(), &path),
+                "{name} should trigger watch mode"
+            );
+        }
+    }
+
+    #[test]
+    fn unrelated_toml_and_cfg_files_are_not_relevant() {
+        let root = tempfile::tempdir().unwrap();
+        let nested = root.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+
+        for path in [
+            root.path().join("random.toml"),
+            nested.join("pyproject.toml"),
+            nested.join("random.cfg"),
+            root.path().join("conftest"),
+        ] {
+            assert!(
+                !is_relevant_file(root.path(), &path),
+                "{} should be ignored",
+                path.display()
+            );
+        }
+    }
 
     #[test]
     fn test_filter_test_files() {

@@ -1270,8 +1270,15 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
 
                 // Compute affected tests
                 let affected = dep_graph.compute_affected(changed_files);
+                let config_changed = changed_files
+                    .iter()
+                    .any(|path| watcher.is_config_file(path));
 
-                if affected.run_all {
+                if config_changed {
+                    state = WatchState::Recollecting {
+                        reason: RecollectReason::PytestConfig,
+                    };
+                } else if affected.run_all {
                     state = WatchState::Recollecting {
                         reason: RecollectReason::ConftestChanged,
                     };
@@ -1366,6 +1373,11 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                     RecollectReason::ConftestChanged => {
                         output.info("Conftest change detected - running all tests");
                     }
+                    RecollectReason::PytestConfig => {
+                        output.info(
+                            "Pytest configuration changed - re-collecting and running all tests",
+                        );
+                    }
                     RecollectReason::TestFilesChanged { file_names } => {
                         output.info(&format!(
                             "Test file(s) changed: {}",
@@ -1378,7 +1390,10 @@ async fn handle_watch(cli: &Cli, root: &std::path::Path) -> Result<()> {
                 let _ = client
                     .send(&Request::Collect {
                         context_id: context_id.clone(),
-                        force: matches!(reason, RecollectReason::ConftestChanged),
+                        force: matches!(
+                            reason,
+                            RecollectReason::ConftestChanged | RecollectReason::PytestConfig
+                        ),
                     })
                     .await;
 

@@ -8,6 +8,10 @@ Earlier history is on the [documentation site](https://docs.neullabs.com/rpytest
 
 ## [Unreleased]
 
+### Changed
+
+- Watch mode re-collects when pytest.ini, .pytest.ini, pyproject.toml, setup.cfg or tox.ini changes.
+
 ### Added
 
 - `--json` / `--machine` writes one JSON document with run totals and per-test

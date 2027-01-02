@@ -50,7 +50,7 @@ pub enum WatchEventKind {
 /// Transitions:
 /// - Idle -> Debouncing (file changes detected)
 /// - Debouncing -> ComputingAffected (debounce expired)
-/// - ComputingAffected -> Recollecting (conftest or test file changed)
+/// - ComputingAffected -> Recollecting (conftest, config or test file changed)
 /// - ComputingAffected -> Running (affected tests known)
 /// - ComputingAffected -> Idle (no affected tests)
 /// - Recollecting -> Running (tests ready)
@@ -69,7 +69,7 @@ pub enum WatchState {
     },
     /// Computing which tests are affected by the changed files.
     ComputingAffected { changed_files: Vec<PathBuf> },
-    /// Re-collecting tests due to conftest or test file changes.
+    /// Re-collecting tests due to conftest, pytest config or test file changes.
     Recollecting { reason: RecollectReason },
     /// Tests are currently running.
     Running {
@@ -84,6 +84,7 @@ pub enum WatchState {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecollectReason {
     ConftestChanged,
+    PytestConfig,
     TestFilesChanged { file_names: HashSet<String> },
 }
 
